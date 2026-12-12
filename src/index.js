@@ -241,7 +241,7 @@ async function main() {
   if (doPlay) {
     console.log(`\n→ Abrindo mpv...`);
     const { spawn } = await import("node:child_process");
-    const child = spawn(mpvBin, cmd.split(" ").slice(1), { detached: true, stdio: "ignore" });
+    const child = spawn(mpvBin, cmdPartsFromString(cmd, mpvBin), { detached: true, stdio: "ignore" });
     child.unref();
     console.log(`  PID ${child.pid}`);
   }
@@ -278,14 +278,41 @@ async function servePair(pair) {
   if (doPlay) {
     console.log(`\n→ Abrindo mpv...`);
     const { spawn } = await import("node:child_process");
-    const child = spawn(mpvBin, cmd.split(" ").slice(1), { detached: true, stdio: "ignore" });
+    const child = spawn(mpvBin, cmdPartsFromString(cmd, mpvBin), { detached: true, stdio: "ignore" });
     child.unref();
     console.log(`  PID ${child.pid}`);
   } else {
     console.log(`\nServidor no ar em http://127.0.0.1:11470 (Ctrl+C para parar).`);
+    console.log(`Para tocar, cole o comando acima em um terminal OU rode com --play.`);
     // mantém o processo vivo até Ctrl+C
     await new Promise(() => {});
   }
+}
+
+/**
+ * Converte a string de comando (gerada por buildMpvCommand) em array de args
+ * para o spawn. Trata aspas simples/duplas e URLs com caracteres especiais.
+ */
+function cmdPartsFromString(cmd, binary) {
+  // remove o binário no início e quebra respeitando aspas
+  const rest = cmd.slice(binary.length).trim();
+  const parts = [];
+  let current = "";
+  let inQuote = null;
+  for (const ch of rest) {
+    if (inQuote) {
+      if (ch === inQuote) inQuote = null;
+      else current += ch;
+    } else if (ch === '"' || ch === "'") {
+      inQuote = ch;
+    } else if (ch === " ") {
+      if (current) { parts.push(current); current = ""; }
+    } else {
+      current += ch;
+    }
+  }
+  if (current) parts.push(current);
+  return parts;
 }
 
 main().catch((err) => {
