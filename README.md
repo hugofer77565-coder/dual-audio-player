@@ -151,11 +151,15 @@ plano estimava em 3-5h de setup + build. O AAR contém libmpv + FFmpeg completo 
 **Fluxo atual do app**: busca nos addons padrão → escolhe o melhor par (vídeo 4K +
 áudio PT-BR) → toca no libmpv com `audio-file` + `audio-delay` ajustável no D-pad.
 
+**Motor de streaming (substituiu o libtorrent4j)**: o app embute o **rivulet-engine**
+(`librivulet-engine.so`, o servidor de streaming aberto do Stremio) com **cache 100%
+em RAM** — resolve o problema da Mi Stick (4.8 GB de disco). Fluxo validado na TV:
+vídeo 4K de uma fonte + áudio PT-BR de OUTRA fonte tocando juntos.
+
 **Pendências do app**:
-- [ ] Torrent engine embutido (jlibtorrent/webtorrent-android) para streams `infoHash`
 - [ ] Escolha manual do par na UI (hoje é automática; heurística não é 100%)
 - [ ] Catálogo/busca por IMDb ID (hoje é fixo: tt1375666)
-- [ ] Instalar na Mi Stick via `adb connect <ip>:5555` + `adb install app-debug.apk`
+- [ ] Legendas e ajuste fino de delay A/V por stream
 
 **Como compilar** (em `android/`):
 ```powershell
