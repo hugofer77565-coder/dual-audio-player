@@ -1,0 +1,89 @@
+# Protótipo Node.js — Player Dual-Áudio Multi-Addon (Passo 1)
+
+Valida o fluxo central do projeto **antes** de qualquer build Android (decisão 7 do plano):
+
+1. Consulta **todos os addons do Stremio** configurados (protocolo HTTP/JSON público)
+2. Busca `stream/<type>/<imdbId>.json` em cada um
+3. Classifica os resultados em: **VÍDEO 4K** / **ÁUDIO PT-BR** / outros / não classificado
+4. Sugere o melhor par vídeo+áudio (podendo vir de **addons diferentes**)
+5. Gera comando `mpv --audio-file=... --audio-delay=...`
+6. Com `--serve`, faz **torrent streaming local** (como o stremio-server) para streams `infoHash`
+
+**Não é APK.** Responde a pergunta "minha ideia é sólida?" com dados reais.
+
+## Requisitos
+
+- Node.js 22+ (nativo `fetch`/`node:test`)
+- Para tocar de verdade: `mpv` (ou `mpv.net` — `winget install mpv.net`)
+
+## Como rodar
+
+```bash
+# filme com addons padrão (Torrentio, MediaFusion, Comet, Jackettio)
+node src/index.js movie tt1375666
+
+# série
+node src/index.js series tt0944947
+
+# addons específicos
+node src/index.js movie tt1375666 "https://torrentio.strem.fun" "https://mediafusion.elfhosted.com"
+
+# saída JSON (para scripts / UI)
+node src/index.js movie tt1375666 --json
+
+# torrent streaming local (para infoHash — igual ao stremio-server)
+node src/index.js movie tt1375666 --serve
+```
+
+## Como funciona a entrega
+
+| Entrega | O que é | mpv toca? | Fluxo |
+|---|---|---|---|
+| `url` | link HTTP direto | ✅ | comando direto `mpv URL` |
+| `infoHash` | torrent | ❌ direto | `--serve` (WebTorrent → HTTP local → mpv) |
+| `url` com Debrid | Real-Debrid/TorBox | ✅ | `mpv URL` (+ proxyHeaders) |
+
+## Estado real dos addons (medido 2026-12-12, Inception tt1375666)
+
+| Addon | Base URL | Entrega real | Observação |
+|---|---|---|---|
+| Torrentio | `torrentio.strem.fun` | `infoHash` (500 streams) | sem Debrid |
+| Torrentio RD | `.../realdebrid` | `infoHash` sem token | com token → `url` |
+| MediaFusion | `mediafusion.elfhosted.com` | `vazio` | precisa configurar/token |
+| Comet | `comet.elfhosted.com` | `erro 403` | protegido |
+| Jackettio | `jackettio.elfhosted.com` | `url` (placeholder) | exige config; placeholder filtrado |
+
+**Conclusão**: o caminho prático para o mpv tocar é **addon com Debrid autenticado**
+(`url`) ou **`--serve`** para torrent. Ambas implementadas neste protótipo.
+
+## Descobertas reais (para o app final)
+
+- `behaviorHints.filename` carrega o nome real do release (o `name` do Torrentio é só `"Torrentio\n4k HDR"`).
+- Falsos positivos: `BRRip` não é PT-BR; `DS4K`/`4KLight` não são 4K; "Dual Audio" sozinho não identifica idioma.
+- "A Origem" (nome BR) é bom marcador de release nacional.
+- Addons podem retornar **placeholder de configuração** ("Kindly configure this addon...") — filtrados.
+
+## Estrutura
+
+| Arquivo | Papel |
+|---|---|
+| `src/index.js` | CLI: consulta, agrupa, sugere par, imprime comando |
+| `src/addons.js` | Catálogo + manifest + descoberta de tipos |
+| `src/classify.js` | Classificação heurística (PT-BR vs 4K) + dedup |
+| `src/pair.js` | Escolha do par (prioridade: ambos-url > misto > torrent) |
+| `src/mpv.js` | Monta comando mpv + detecta binário |
+| `src/serve.js` | Torrent streaming local (WebTorrent → HTTP) |
+| `src/http.js` | fetch com timeout |
+| `test/*.test.js` | 24 testes |
+
+## Testes
+
+```bash
+node --test
+```
+
+## Próximos passos (plano)
+
+- Config de addons com token (MediaFusion/Torrentio-RD) via `config.json`
+- UI de escolha manual do par (a heurística não é 100%)
+- Delay A/V no D-Pad do controle remoto (app Android)

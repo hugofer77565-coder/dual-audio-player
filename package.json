@@ -1,0 +1,25 @@
+{
+  "name": "dual-audio-prototype",
+  "version": "0.2.0",
+  "description": "Protótipo Node.js do player dual-áudio multi-addon (Passo 1 do plano): consulta addons Stremio, classifica streams e monta comando mpv",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test",
+    "serve": "node src/index.js movie tt1375666 --serve"
+  },
+  "dependencies": {
+    "webtorrent": "^3.0.21"
+  },
+  "allowScripts": {
+    "bufferutil@4.2.0": true,
+    "utf-8-validate@6.1.0": true,
+    "node-datachannel@0.32.3": true,
+    "ip-set@3.0.0": true,
+    "utp-native@2.5.3": true
+  }
+}

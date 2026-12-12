@@ -1,0 +1,8 @@
+# Node
+node_modules/
+*.log
+npm-debug.log*
+
+# Ambiente / testes
+.env
+.env.*
