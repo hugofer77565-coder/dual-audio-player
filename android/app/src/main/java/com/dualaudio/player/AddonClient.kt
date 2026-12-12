@@ -51,6 +51,13 @@ class AddonClient {
             "https://jackettio.elfhosted.com",
         )
 
+        // Limite de streams processados por addon (a TV é lenta; o Torrentio
+        // devolve 500 e o Stremio real também limita). O suficiente para achar
+        // o melhor par 4K+PT-BR.
+        private const val MAX_STREAMS_PER_ADDON = 120
+        // Limite por grupo na escolha do par (evita combinações O(n²) gigantes).
+        private const val MAX_PER_GROUP = 12
+
         // Regex de PT-BR (porta do classify.js)
         private val PT_RE = Regex("(pt[\\s._-]?br|portugues|português|brazilian|brasileiro|nacional|dublado|dubbed|legendado\\s*pt|dual[\\s._-]*audio|áudio\\s*dual|a\\s*origem)", RegexOption.IGNORE_CASE)
         private val OTHER_LANG_RE = Regex("hindi|tamil|telugu|castellano|español|spanish|latino|\\blat\\b|cinecalidad|newpct|descargas2020|french|français|vff|vf2|vostfr|italian|italiano|\\bita\\b|german|deutsch|\\bger\\b|russian|рус|\\bukr\\b|chinese|\\bchin\\b|\\bjap\\b|korean|polish|\\bcz\\b|\\bhun\\b", RegexOption.IGNORE_CASE)
@@ -119,6 +126,13 @@ class AddonClient {
         if (title.contains("bluray", true) || title.contains("remux", true)) score += 10
         if (title.contains("hdr", true) || title.contains("dolby", true)) score += 3
 
+        // Codec: a Mi TV Stick 4K (Amlogic) decodifica H.264 e HEVC por hardware,
+        // mas o AV1 falha ("ACodec: Failed to allocate buffers"). Penalizamos
+        // AV1 forte e bonificamos H.265/HEVC (bom 4K) e H.264 (mais compatível).
+        if (title.contains("av1", true)) score -= 35
+        if (title.contains("h265", true) || title.contains("hevc", true) || title.contains("x265", true)) score += 10
+        if (title.contains("h264", true) || title.contains("x264", true) || title.contains("h.264", true)) score += 6
+
         val bh = s.optJSONObject("behaviorHints")
         return StreamClassified(
             stream = Stream(
@@ -166,8 +180,14 @@ class AddonClient {
 
         val data = fetchJson("$base/stream/$useType/$imdbId.json") ?: return emptyList()
         val streams = data.optJSONArray("streams") ?: return emptyList()
-        val result = mutableListOf<StreamClassified>()
-        for (i in 0 until streams.length()) {
+
+        // A Mi TV Stick é lenta; o org.json + regex + alocação por stream custa caro
+        // para 500+ streams (ex: Torrentio). Limitamos o processamento aos N
+        // primeiros (o Torrentio já vem ordenado por seeders/qualidade). Os
+        // melhores 4K/PT-BR quase sempre estão no topo.
+        val capped = minOf(streams.length(), MAX_STREAMS_PER_ADDON)
+        val result = ArrayList<StreamClassified>(capped)
+        for (i in 0 until capped) {
             val s = streams.optJSONObject(i) ?: continue
             if (isPlaceholder(s)) continue
             result.add(classify(s))
@@ -212,19 +232,26 @@ class AddonClient {
         }
         val hasUrl = { it: StreamClassified -> it.stream.isUrl }
 
+        // Pré-seleciona top-N de cada grupo (por score) para limitar o O(n²)
+        // e acelerar na TV. Os melhores (4K, PT-BR, mais seeders) ficam no topo.
+        fun topN(key: String): List<StreamClassified> =
+            groups[key].orEmpty()
+                .sortedByDescending { it.score + (it.stream.seeders ?: 0) / 4.0 }
+                .take(MAX_PER_GROUP)
+
         data class C(val level: Int, val v: StreamClassified, val a: StreamClassified)
         val combos = mutableListOf<C>()
         fun push(vArr: List<StreamClassified>, aArr: List<StreamClassified>, level: Int) {
             for (v in vArr) for (a in aArr) if (v !== a) combos.add(C(level, v, a))
         }
-        push(groups["video4k"].orEmpty(), groups["audioPt"].orEmpty(), 0)
-        push(groups["video4k"].orEmpty(), groups["audioOther"].orEmpty(), 0)
-        push(groups["video4k"].orEmpty(), groups["unknowable"].orEmpty(), 0)
-        push(groups["audioOther"].orEmpty(), groups["audioPt"].orEmpty(), 1)
-        push(groups["unknowable"].orEmpty(), groups["audioPt"].orEmpty(), 1)
-        push(groups["audioOther"].orEmpty(), groups["audioOther"].orEmpty(), 2)
-        push(groups["unknowable"].orEmpty(), groups["audioOther"].orEmpty(), 2)
-        push(groups["unknowable"].orEmpty(), groups["unknowable"].orEmpty(), 2)
+        push(topN("video4k"), topN("audioPt"), 0)
+        push(topN("video4k"), topN("audioOther"), 0)
+        push(topN("video4k"), topN("unknowable"), 0)
+        push(topN("audioOther"), topN("audioPt"), 1)
+        push(topN("unknowable"), topN("audioPt"), 1)
+        push(topN("audioOther"), topN("audioOther"), 2)
+        push(topN("unknowable"), topN("audioOther"), 2)
+        push(topN("unknowable"), topN("unknowable"), 2)
 
         // Pontuação numérica explícita (maior = melhor) — evita bugs de comparador:
         //  100000: par 100% url (Debrid) muito à frente

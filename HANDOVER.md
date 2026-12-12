@@ -220,6 +220,80 @@ Já analisados nesta sessão:
 
 ---
 
+## 7A. ✅ SESSÃO 2026-12-12 — MOTOR TROCADO E DUAL-ÁUDIO VALIDADO NA TV (feito)
+
+> Esta sessão resolveu o problema central da seção 2.4 (disco cheio) e validou o
+> dual-áudio de ponta a ponta na Mi TV Stick.
+
+### Decisão do motor (substitui as Rotas A/B acima)
+
+**Usamos o `rivulet-engine` (M0Rf30/stremio-server-go → rivulet-kodi/rivulet-engine)**
+embutido no APK como `librivulet-engine.so` — em vez de nodejs-mobile/WebTorrent
+e em vez do libtorrent4j (que não resolve o disco). Razões:
+
+- É um **substituto drop-in do servidor de streaming fechado do Stremio** (`server.js`):
+  implementa a API `enginefs` completa (`/create`, `/<ih>/<idx>` com Range, `stats.json`...).
+- **Cache 100% em RAM** (`RIVULET_MEMORY_CACHE_SIZE`): nunca grava o vídeo no disco —
+  resolve a restrição física da Mi Stick (4.8 GB total, ~1.5 GB livres).
+- **Modo biblioteca Android** (`librivulet-engine.so`, `dlopen`): Android 10+ bloqueia
+  `exec()` de binários no data dir do app, mas permite `dlopen` — por isso o `.so`.
+- Binários pré-compilados para `arm64-v8a`, `armeabi-v7a`, `x86_64`, `i386` (v0.34.0).
+- Não precisa de WebTorrent/Node: o próprio rivulet já fala com peers BitTorrent
+  (TCP/uTP/DHT/PEX/WebTorrent) e serve HTTP com Range.
+
+### O que foi implementado
+
+| Arquivo | Papel |
+|---|---|
+| `android/app/src/main/cpp/rivulet_jni.c` | Ponte JNI `ServerStart/ServerStop/ServerVersion` via `dlopen/dlsym` (robusto a ordem de carga) |
+| `.../cpp/CMakeLists.txt` | Compila o glue com o NDK (externalNativeBuild) |
+| `.../jniLibs/{armeabi-v7a,arm64-v8a}/librivulet-engine.so` | Binário do rivulet por ABI (Mi Stick = armeabi-v7a) |
+| `.../rivulet/RivuletNative.kt` | `external fun` JNI + `System.loadLibrary("rivulet-engine")` |
+| `.../rivulet/RivuletEngine.kt` | Sobe o servidor em thread daemon com `RIVULET_MEMORY_CACHE_SIZE=384MiB`, espera heartbeat |
+| `.../rivulet/RivuletClient.kt` | Cliente enginefs: monta URL `/ih/idx`, faz `prime` (Range 0-0) e `waitReady` (stats) |
+| `MainActivity.kt` | Fluxo: url direto OU torrent→rivulet; `startPlaybackResolved` espera metadata e toca |
+| `MpvPlayerView.kt` | `hwdec=mediacodec-copy` (evita erro de buffers Amlogic) |
+| `AddonClient.kt` | Limita a 120 streams/addon + top-12/grupo (TV lenta) + penaliza AV1 (não decodifica na Mi Stick) |
+| `build.gradle.kts` | NDK/CMake + jniLibs; REMOVIDO libtorrent4j e nanohttpd |
+| `AndroidManifest.xml` | `usesCleartextTraffic=true` (senão HTTP 127.0.0.1 é bloqueado no targetSdk 28+) |
+
+### O que foi VALIDADO na Mi TV Stick (real)
+
+1. ✅ **App abre, consulta TODOS os addons e escolhe par** (Torrentio 500→120, etc.).
+2. ✅ **rivulet-engine sobe embutido** (`heartbeat` 200, `settings` 200, porta 11470).
+3. ✅ **Fluxo torrent→mpv funciona**: `GET /<ih>/<idx>` adiciona o torrent, espera
+   metadata (via DHT), serve com Range. **Download em RAM a ~1.3 MB/s** (4K HEVC).
+4. ✅ **Dual-áudio toca na TV**: `loadfile(vídeo 4K)` → `FileLoaded` → `audio-add(áudio
+   YIFY)` → **áudio saindo pelo ALSA (hardware)** + vídeo 4K (3840×1598) decodificando
+   via `OMX.amlogic.hevc.decoder` (hwdec mediacodec-copy).
+5. ✅ **Par real validado**: vídeo `Inception.2010.2160p.4K.BluRay.x265.10bit` +
+   áudio `Inception.2010.1080p.BrRip.x264.YIFY.mp4` (fontes diferentes).
+
+### Problemas encontrados e soluções
+
+| Problema | Solução |
+|---|---|
+| `Cleartext HTTP traffic to 127.0.0.1 not permitted` | `android:usesCleartextTraffic="true"` no manifest |
+| `stats(): JSONException` crash | capturar `Exception` ampla (JSONException é RuntimeException) |
+| 500 streams travavam a TV (GC, UI congelada) | limitar a 120/addon + top-12/grupo no bestPair |
+| `ACodec: setting nBufferCountActual failed: -1010` (AV1 e HEVC em 4K) | `hwdec=mediacodec-copy` (decodifica no MediaCodec e copia p/ GPU) |
+| AV1 4K falha de vez (Amlogic awesome2) | penalizar AV1 no score → escolhe HEVC/H.264 4K |
+| `gpu-context=android` crashava o setOption | remover (o AAR edde746 não aceitou) — só `vo=gpu` + `hwdec=mediacodec-copy` |
+
+### Decodificação na Mi Stick (medição real)
+
+- **H.264 / HEVC (H.265) 8-bit**: decodifica por hardware (OMX.amlogic.*.decoder).
+- **HEVC 10-bit / AV1 4K**: o decoder Amlogic falha em alocar buffers (`-1010`).
+  Com `mediacodec-copy` o HEVC 4K funcionou; AV1 continua não suportado (penalizado).
+
+### Status do objetivo do usuário
+
+- ✅ Vídeo 4K de uma fonte + áudio PT-BR de OUTRA fonte **tocando na TV**.
+- ⏳ Falta: escolha manual do par (hoje automática), catálogo/busca por IMDb,
+  e confirmar imagem no display (o áudio já sai pelo hardware; o decoder renderiza).
+
+---
+
 ## 8. COMANDOS ÚTEIS AVULSOS
 
 ```powershell

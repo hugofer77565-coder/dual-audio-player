@@ -13,9 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.dualaudio.player.torrent.TorrentEngine
-import com.dualaudio.player.torrent.TorrentHttpServer
-import com.dualaudio.player.torrent.TorrentStreamer
+import com.dualaudio.player.rivulet.RivuletClient
+import com.dualaudio.player.rivulet.RivuletEngine
 
 /**
  * MainActivity — UI Android TV do player dual-áudio.
@@ -105,21 +104,28 @@ class MainActivity : AppCompatActivity() {
         val all = mutableListOf<StreamClassified>()
         for (addon in AddonClient.DEFAULT_ADDONS) {
             try {
-                all += client.fetchStreams(addon, type, imdbId)
+                val streams = client.fetchStreams(addon, type, imdbId)
+                Log.i(tag, "addon OK: $addon → ${streams.size} streams")
+                all += streams
             } catch (e: Exception) {
                 Log.w(tag, "addon falhou: $addon — ${e.message}")
             }
         }
         if (all.isEmpty()) return null
+        Log.i(tag, "total coletado: ${all.size}")
         // dedup por infoHash/url
         val seen = HashSet<String>()
         val unique = all.filter {
             val key = it.stream.infoHash ?: it.stream.url ?: it.stream.title
             seen.add(key)
         }
+        Log.i(tag, "após dedup: ${unique.size}")
         // agrupar
         val groups = unique.groupBy { it.group }
-        return client.bestPair(groups)
+        Log.i(tag, "grupos: ${groups.mapValues { it.value.size }}")
+        val pair = client.bestPair(groups)
+        Log.i(tag, "bestPair: ${pair?.video?.stream?.title?.take(40)} / ${pair?.audio?.stream?.title?.take(40)}")
+        return pair
     }
 
     private fun startPlayback() {
@@ -127,34 +133,83 @@ class MainActivity : AppCompatActivity() {
         val video = pair.video.stream
         val audio = pair.audio.stream
 
-        // Ambos URL direto (Debrid) → toca direto no mpv
-        if (video.url != null && audio.url != null) {
-            playDirect(video.url, audio.url)
-            return
-        }
-
-        // Pelo menos um é torrent → precisa do torrent engine
-        if (video.infoHash != null && audio.infoHash != null) {
-            statusText.text = "Preparando torrent streaming (baixa via peers)..."
+        // Resolve a URL tocável de cada stream:
+        //  - url direto (Debrid) → usa como veio
+        //  - infoHash (torrent)  → URL local via rivulet-engine (RAM cache)
+        val needsTorrent = video.isTorrent || audio.isTorrent
+        if (needsTorrent && !RivuletEngine.isStarted) {
+            statusText.text = "Subindo motor de streaming (rivulet-engine)..."
             playBtn.isEnabled = false
             scope.launch {
-                // Roda em IO (baixar torrent + esperar metadata usa Thread.sleep)
                 val ok = withContext(Dispatchers.IO) {
-                    setupTorrentPlayback(video.infoHash, video.fileIdx, audio.infoHash, audio.fileIdx)
+                    RivuletEngine.start(applicationContext)
                 }
-                if (ok) {
-                    runOnUiThread { statusText.text = "Torrent pronto — tocando..." }
-                } else {
+                if (!ok) {
                     runOnUiThread {
-                        statusText.text = "Falha ao preparar torrents (sem peers? tente outro par)."
+                        statusText.text = "Falha ao iniciar o motor de streaming."
                         playBtn.isEnabled = true
                     }
+                    return@launch
                 }
+                startPlaybackResolved(video, audio)
             }
             return
         }
 
-        statusText.text = "Caminho misto (url+torrent) ainda não suportado."
+        // Toca com o que temos (ambos URL direto OU rivulet já no ar)
+        val videoUrl = video.url ?: torrentUrl(video)
+        val audioUrl = audio.url ?: torrentUrl(audio)
+        if (videoUrl == null || audioUrl == null) {
+            statusText.text = "Stream sem forma tocável (url nem infoHash)."
+            return
+        }
+        playDirect(videoUrl, audioUrl)
+    }
+
+    /** Monta a URL enginefs local de um stream torrent. */
+    private fun torrentUrl(s: Stream): String? {
+        val ih = s.infoHash ?: return null
+        return RivuletClient.streamUrlWithTrackers(ih, s.fileIdx, sourcesOf(s))
+    }
+
+    /** Extrai behaviorHints.sources do stream (trackers do torrent). */
+    private fun sourcesOf(s: Stream): List<String>? =
+        s.behaviorHints?.optJSONArray("sources")
+            ?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }
+
+    /** Dispara o rivulet e toca com os URLs resolvidos. */
+    private fun startPlaybackResolved(video: Stream, audio: Stream) {
+        val vUrl = video.url ?: torrentUrl(video)
+        val aUrl = audio.url ?: torrentUrl(audio)
+        if (vUrl == null || aUrl == null) {
+            runOnUiThread {
+                statusText.text = "Não consegui montar URLs tocáveis."
+                playBtn.isEnabled = true
+            }
+            return
+        }
+        // Espera a metadata dos torrents (o GET do rivulet adiciona o torrent
+        // e serve quando pronto — o mpv bloqueia até lá; aguardamos aqui para
+        // dar feedback e não "pendurar" o mpv às cegas).
+        runOnUiThread { statusText.text = "Conectando aos torrents (peers)... aguarde" }
+        scope.launch {
+            val bothReady = withContext(Dispatchers.IO) {
+                val vOk = video.url != null || RivuletClient.waitReady(video.infoHash!!, video.fileIdx, sourcesOf(video))
+                val aOk = audio.url != null || RivuletClient.waitReady(audio.infoHash!!, audio.fileIdx, sourcesOf(audio))
+                vOk && aOk
+            }
+            if (!bothReady) {
+                runOnUiThread {
+                    statusText.text = "Torrents não ficaram prontos (sem peers? tente outro par)."
+                    playBtn.isEnabled = true
+                }
+                return@launch
+            }
+            runOnUiThread {
+                statusText.text = "Tocando (vídeo + áudio de fontes diferentes)..."
+                playDirect(vUrl, aUrl)
+            }
+        }
     }
 
     private fun playDirect(videoUrl: String, audioUrl: String) {
@@ -169,49 +224,12 @@ class MainActivity : AppCompatActivity() {
         delayPlus.isEnabled = true
     }
 
-    /**
-     * Sobe o torrent engine, adiciona vídeo+áudio por infoHash, e inicia
-     * o servidor HTTP local. Quando pronto, toca via http://127.0.0.1:<porta>.
-     */
-    private suspend fun setupTorrentPlayback(vInfoHash: String, vFileIdx: Int?, aInfoHash: String, aFileIdx: Int?): Boolean {
-        return try {
-            TorrentEngine.start(applicationContext)
-
-            val vStreamer: TorrentStreamer = TorrentEngine.streamTorrent(vInfoHash, vFileIdx ?: 0)
-            val aStreamer: TorrentStreamer = TorrentEngine.streamTorrent(aInfoHash, aFileIdx ?: 0)
-
-            // Espera metadata dos dois
-            val vMeta = vStreamer.awaitMetadata()
-            val aMeta = aStreamer.awaitMetadata()
-            if (!vMeta || !aMeta) {
-                Log.w(tag, "metadata incompleta: v=$vMeta a=$aMeta")
-                return false
-            }
-
-            vStreamer.prioritizeForStreaming()
-            aStreamer.prioritizeForStreaming()
-
-            // Sobe o servidor HTTP
-            val server = TorrentHttpServer(vStreamer, aStreamer)
-            server.start()
-            val port = server.listeningPort
-            Log.i(tag, "HTTP local no ar na porta $port")
-
-            // Toca no mpv via URLs locais
-            runOnUiThread {
-                playDirect("http://127.0.0.1:$port/video", "http://127.0.0.1:$port/audio")
-            }
-            true
-        } catch (e: Exception) {
-            Log.e(tag, "falha no torrent playback: ${e.message}", e)
-            false
-        }
-    }
-
     private fun stopPlayback() {
         player?.destroy()
         player = null
-        TorrentEngine.stopAll()
+        // RivuletEngine fica vivo entre playbacks (cache quente); para de fato
+        // quando a Activity destrói (onDestroy chama stopPlayback + onDestroy).
+        RivuletEngine.stop()
     }
 
     /** D-pad: esquerda/direita ajustam o delay A/V (±50ms). */

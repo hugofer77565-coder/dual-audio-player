@@ -16,6 +16,12 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+
+        ndk {
+            // Mi TV Stick 4K = armeabi-v7a; mantemos arm64-v8a também
+            // (o .so do rivulet existe para ambas).
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+        }
     }
 
     buildTypes {
@@ -39,6 +45,15 @@ android {
         viewBinding = true
     }
 
+    // Compila o glue JNI (rivulet_jni.c) com o NDK.
+    // O librivulet-engine.so em si vem empacotado em src/main/jniLibs/<abi>/.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     // AAR local do libmpv (baixado de edde746/mpv-build binaries-android)
     packaging {
         jniLibs {
@@ -51,15 +66,8 @@ dependencies {
     // AAR local do libmpv (android/libs — raiz do projeto Android)
     implementation(files("${rootProject.projectDir}/libs/mpv-android.aar"))
 
-    // Torrent engine (mesmo do Stremio) — streams infoHash dos addons
-    implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")
-    runtimeOnly("org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-39")
-    runtimeOnly("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")
-    runtimeOnly("org.libtorrent4j:libtorrent4j-android-x86:2.1.0-39")
-    runtimeOnly("org.libtorrent4j:libtorrent4j-android-x86_64:2.1.0-39")
-
-    // Servidor HTTP local com Range requests (para o mpv tocar o torrent)
-    implementation("org.nanohttpd:nanohttpd:2.3.1")
+    // (libtorrent4j foi substituído pelo rivulet-engine embutido — ver
+    // com.dualaudio.player.rivulet. O rivulet tem cache 100% em RAM.)
 
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")

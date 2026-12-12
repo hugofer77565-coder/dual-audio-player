@@ -17,6 +17,7 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.DualAudio"
         android:banner="@drawable/tv_banner"
+        android:usesCleartextTraffic="true"
         android:supportsRtl="true">
 
         <activity

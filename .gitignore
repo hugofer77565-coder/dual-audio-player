@@ -16,5 +16,9 @@ android/build/
 android/app/build/
 android/local.properties
 android/.idea/
+android/app/.cxx/
 *.apk
 *.aab
+
+# Ferramentas de análise (baixadas, não são fonte)
+.tools/
