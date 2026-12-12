@@ -82,6 +82,25 @@ node src/index.js movie tt1375666 --serve
 node --test
 ```
 
+## Validação real do torrent streaming (smoke test)
+
+```bash
+node scripts/smoke-torrent.mjs
+```
+
+Baixa a metadata de um torrent pequeno (Sintel) e serve os primeiros bytes via
+HTTP local com Range requests. Saída esperada:
+
+```
+→ metadata: Sintel (129302391 bytes)
+→ GET status: 206 | content-range: bytes 0-1023/1652
+→ VALIDAÇÃO OK: torrent streaming funcionando!
+```
+
+Isso comprova o fluxo `infoHash → HTTP local → mpv` (igual ao stremio-server),
+**sem precisar de Debrid**. Combinado com `--serve`, qualquer addon Stremio que
+retorne `infoHash` vira tocável.
+
 ## Próximos passos (plano)
 
 - Config de addons com token (MediaFusion/Torrentio-RD) via `config.json`
