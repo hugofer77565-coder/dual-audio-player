@@ -126,3 +126,35 @@ retorne `infoHash` vira tocável.
 - Config de addons com token (MediaFusion/Torrentio-RD) via `config.json`
 - UI de escolha manual do par (a heurística não é 100%)
 - Delay A/V no D-Pad do controle remoto (app Android)
+
+---
+
+# App Android (Passo 2 — em andamento)
+
+Estrutura criada em `android/`:
+
+| Item | Estado |
+|---|---|
+| SDK (android-36, android-30) + NDK r25c + build-tools | ✅ instalados |
+| JDK 17 (Temurin) | ✅ instalado |
+| `libs/mpv-android.aar` (libmpv + FFmpeg + JNI, 4 ABIs) | ✅ baixado (54MB) de `edde746/mpv-build` binaries-android |
+| Projeto Gradle (`settings`, `app/build.gradle.kts`) | ✅ |
+| Kotlin: `AddonClient` (porta do protótipo), `MpvPlayerView`, `MainActivity` (TV) | ✅ |
+| Primeiro build (`assembleDebug`) | ⏳ rodando |
+
+**Decisão importante**: em vez de compilar FFmpeg/libmpv do zero (que o mpv-android
+só suporta em Linux/macOS — Windows **não** funciona), usamos o **AAR pré-compilado**
+de `edde746/mpv-build` (release `binaries-android`). Isso elimina o obstáculo que o
+plano estimava em 3-5h de setup + build. O AAR contém libmpv + FFmpeg completo +
+`libplayer.so` (JNI) para arm64-v8a (Mi Stick 4K), armeabi-v7a, x86, x86_64.
+
+**Fluxo atual do app**: busca nos addons padrão → escolhe o melhor par (vídeo 4K +
+áudio PT-BR) → toca no libmpv com `audio-file` + `audio-delay` ajustável no D-pad.
+
+**Pendências do app**:
+- [ ] Torrent engine embutido (jlibtorrent/webtorrent-android) para streams `infoHash`
+- [ ] Escolha manual do par na UI (hoje é automática; heurística não é 100%)
+- [ ] Catálogo/busca por IMDb ID (hoje é fixo: tt1375666)
+- [ ] Instalar na Mi Stick via `adb connect <ip>:5555`
+
+---
