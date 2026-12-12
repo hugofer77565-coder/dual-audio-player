@@ -6,3 +6,6 @@ npm-debug.log*
 # Ambiente / testes
 .env
 .env.*
+
+# Cache de torrents baixados (smoke test / serve)
+.cache/
