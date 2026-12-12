@@ -140,7 +140,7 @@ Estrutura criada em `android/`:
 | `libs/mpv-android.aar` (libmpv + FFmpeg + JNI, 4 ABIs) | ✅ baixado (54MB) de `edde746/mpv-build` binaries-android |
 | Projeto Gradle (`settings`, `app/build.gradle.kts`) | ✅ |
 | Kotlin: `AddonClient` (porta do protótipo), `MpvPlayerView`, `MainActivity` (TV) | ✅ |
-| Primeiro build (`assembleDebug`) | ⏳ rodando |
+| Primeiro build (`assembleDebug`) | ✅ **APK gerado (67 MB, 4 ABIs)** |
 
 **Decisão importante**: em vez de compilar FFmpeg/libmpv do zero (que o mpv-android
 só suporta em Linux/macOS — Windows **não** funciona), usamos o **AAR pré-compilado**
@@ -155,6 +155,20 @@ plano estimava em 3-5h de setup + build. O AAR contém libmpv + FFmpeg completo 
 - [ ] Torrent engine embutido (jlibtorrent/webtorrent-android) para streams `infoHash`
 - [ ] Escolha manual do par na UI (hoje é automática; heurística não é 100%)
 - [ ] Catálogo/busca por IMDb ID (hoje é fixo: tt1375666)
-- [ ] Instalar na Mi Stick via `adb connect <ip>:5555`
+- [ ] Instalar na Mi Stick via `adb connect <ip>:5555` + `adb install app-debug.apk`
+
+**Como compilar** (em `android/`):
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-17.0.21.10002-hotspot"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+.\gradlew.bat assembleDebug
+# APK: app\build\outputs\apk\debug\app-debug.apk
+```
+
+**Como instalar na TV Box**:
+```powershell
+adb connect <ip-da-mi-stick>:5555
+adb install android\app\build\outputs\apk\debug\app-debug.apk
+```
 
 ---
