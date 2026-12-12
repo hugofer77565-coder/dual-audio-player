@@ -82,6 +82,26 @@ node src/index.js movie tt1375666 --serve
 node --test
 ```
 
+## ✅ Validação REAL no PC (2026-12-12)
+
+Teste executado com sucesso: **um vídeo de uma fonte tocou com o áudio de outra** —
+o dual-stream playback funcionou de ponta a ponta (addons → torrent streaming → mpv).
+
+Como reproduzir:
+
+```bash
+node src/index.js movie tt1375666 --choose --serve --play
+```
+
+- `--choose` lista os streams numerados (você escolhe vídeo e áudio)
+- `--serve` sobe o torrent streaming local (porta 11470)
+- `--play` abre o mpv com o par escolhido
+
+Dicas:
+- Prefira vídeo `2160p/4K` e áudio `A Origem ... Dual Audio` (PT-BR) com mais 👤 seeders
+- Ajuste sincronia no mpv com `[` e `]`
+- Primeiro playback demora 30s-2min conectando peers (é normal; não baixa o filme inteiro)
+
 ## Validação real do torrent streaming (smoke test)
 
 ```bash
