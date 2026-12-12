@@ -4,24 +4,30 @@ import android.app.Activity
 import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
+import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.dualaudio.player.torrent.TorrentEngine
+import com.dualaudio.player.torrent.TorrentHttpServer
+import com.dualaudio.player.torrent.TorrentStreamer
 
 /**
  * MainActivity — UI Android TV do player dual-áudio.
  *
  * Fluxo:
- *  1. Ao abrir, busca os addons padrão para um filme (IMDb ID fixo por enquanto)
+ *  1. Busca streams nos addons padrão para o filme (IMDb ID fixo por enquanto)
  *  2. Mostra o par sugerido (VÍDEO 4K + ÁUDIO PT-BR)
- *  3. Botão ▶ toca no mpv; D-pad ajusta o delay A/V em ±50ms
+ *  3. Botão ▶ toca:
+ *     - se os streams forem `url` (Debrid): toca direto no libmpv
+ *     - se forem `infoHash` (torrent): sobe o torrent engine + servidor
+ *       HTTP local e toca (igual ao stremio-server do PC)
+ *  4. Botões na tela / D-pad ajustam o delay A/V
  *
  * TODO: catálogo, busca por título, escolha manual na lista.
  */
@@ -66,12 +72,11 @@ class MainActivity : AppCompatActivity() {
         delayPlus.setOnClickListener { adjustDelay(0.5) }
 
         // o SurfaceView precisa estar pronto antes do mpv attach
-        surface.holder.addCallback(object : android.view.SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: android.view.SurfaceHolder) {}
-            override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, w: Int, h: Int) {}
-            override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
-                player?.destroy()
-                player = null
+        surface.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {}
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {}
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                stopPlayback()
             }
         })
 
@@ -87,7 +92,8 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
             currentPair = pair
-            statusText.text = "Par sugerido (entrega: ${if (pair.playable) "url" else "torrent"})"
+            val delivery = if (pair.playable) "url" else "torrent (infoHash)"
+            statusText.text = "Par sugerido — entrega: $delivery"
             videoText.text = "VÍDEO: ${pair.video.stream.title.take(90)}"
             audioText.text = "ÁUDIO: ${pair.audio.stream.title.take(90)}"
             playBtn.isEnabled = true
@@ -121,23 +127,91 @@ class MainActivity : AppCompatActivity() {
         val video = pair.video.stream
         val audio = pair.audio.stream
 
-        // Sem Debrid, os streams são torrent (infoHash). O app Android ainda não tem
-        // torrent engine embutido (TODO: webtorrent-android / jlibtorrent).
-        // Por enquanto: exige url. O fluxo torrent fica para a próxima etapa.
-        if (video.url == null || audio.url == null) {
-            statusText.text = "Streams são torrent (infoHash). Debrid/url ainda não implementado no app."
+        // Ambos URL direto (Debrid) → toca direto no mpv
+        if (video.url != null && audio.url != null) {
+            playDirect(video.url, audio.url)
             return
         }
 
+        // Pelo menos um é torrent → precisa do torrent engine
+        if (video.infoHash != null && audio.infoHash != null) {
+            statusText.text = "Preparando torrent streaming (baixa via peers)..."
+            playBtn.isEnabled = false
+            scope.launch {
+                // Roda em IO (baixar torrent + esperar metadata usa Thread.sleep)
+                val ok = withContext(Dispatchers.IO) {
+                    setupTorrentPlayback(video.infoHash, video.fileIdx, audio.infoHash, audio.fileIdx)
+                }
+                if (ok) {
+                    runOnUiThread { statusText.text = "Torrent pronto — tocando..." }
+                } else {
+                    runOnUiThread {
+                        statusText.text = "Falha ao preparar torrents (sem peers? tente outro par)."
+                        playBtn.isEnabled = true
+                    }
+                }
+            }
+            return
+        }
+
+        statusText.text = "Caminho misto (url+torrent) ainda não suportado."
+    }
+
+    private fun playDirect(videoUrl: String, audioUrl: String) {
         if (player == null) {
             player = MpvPlayerView(this, surface).also {
                 it.onEnded = { runOnUiThread { statusText.text = "Fim da reprodução" } }
             }
         }
         statusText.text = "Tocando..."
-        player?.play(video.url, audio.url, currentDelay)
+        player?.play(videoUrl, audioUrl, currentDelay)
         delayMinus.isEnabled = true
         delayPlus.isEnabled = true
+    }
+
+    /**
+     * Sobe o torrent engine, adiciona vídeo+áudio por infoHash, e inicia
+     * o servidor HTTP local. Quando pronto, toca via http://127.0.0.1:<porta>.
+     */
+    private suspend fun setupTorrentPlayback(vInfoHash: String, vFileIdx: Int?, aInfoHash: String, aFileIdx: Int?): Boolean {
+        return try {
+            TorrentEngine.start(applicationContext)
+
+            val vStreamer: TorrentStreamer = TorrentEngine.streamTorrent(vInfoHash, vFileIdx ?: 0)
+            val aStreamer: TorrentStreamer = TorrentEngine.streamTorrent(aInfoHash, aFileIdx ?: 0)
+
+            // Espera metadata dos dois
+            val vMeta = vStreamer.awaitMetadata()
+            val aMeta = aStreamer.awaitMetadata()
+            if (!vMeta || !aMeta) {
+                Log.w(tag, "metadata incompleta: v=$vMeta a=$aMeta")
+                return false
+            }
+
+            vStreamer.prioritizeForStreaming()
+            aStreamer.prioritizeForStreaming()
+
+            // Sobe o servidor HTTP
+            val server = TorrentHttpServer(vStreamer, aStreamer)
+            server.start()
+            val port = server.listeningPort
+            Log.i(tag, "HTTP local no ar na porta $port")
+
+            // Toca no mpv via URLs locais
+            runOnUiThread {
+                playDirect("http://127.0.0.1:$port/video", "http://127.0.0.1:$port/audio")
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(tag, "falha no torrent playback: ${e.message}", e)
+            false
+        }
+    }
+
+    private fun stopPlayback() {
+        player?.destroy()
+        player = null
+        TorrentEngine.stopAll()
     }
 
     /** D-pad: esquerda/direita ajustam o delay A/V (±50ms). */
@@ -160,7 +234,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        player?.destroy()
+        stopPlayback()
         super.onDestroy()
     }
 }

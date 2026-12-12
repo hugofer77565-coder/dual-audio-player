@@ -51,6 +51,16 @@ dependencies {
     // AAR local do libmpv (android/libs — raiz do projeto Android)
     implementation(files("${rootProject.projectDir}/libs/mpv-android.aar"))
 
+    // Torrent engine (mesmo do Stremio) — streams infoHash dos addons
+    implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")
+    runtimeOnly("org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-39")
+    runtimeOnly("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")
+    runtimeOnly("org.libtorrent4j:libtorrent4j-android-x86:2.1.0-39")
+    runtimeOnly("org.libtorrent4j:libtorrent4j-android-x86_64:2.1.0-39")
+
+    // Servidor HTTP local com Range requests (para o mpv tocar o torrent)
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
+
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")

@@ -179,6 +179,9 @@ class AddonClient {
      * Escolhe o melhor par (porta do pair.js): prioriza url > health (seeders+size).
      */
     fun bestPair(groups: Map<String, List<StreamClassified>>): Pair? {
+        // A Mi TV Stick 4K tem ~4.8GB de disco total. Um stream >2GB não toca
+        // (o libtorrent precisa gravar as peças no disco). Penalizamos forte
+        // para preferir pares que realmente caibam e toquem.
         fun health(it: StreamClassified): Double {
             var s = it.score.toDouble()
             val seeds = it.stream.seeders ?: 0
@@ -186,9 +189,10 @@ class AddonClient {
             it.stream.sizeBytes?.let { size ->
                 val gb = size / 1e9
                 s += when {
-                    gb > 30 -> -25
-                    gb > 10 -> -12
-                    gb > 4 -> -4
+                    gb > 3.5 -> -100  // não cabe na TV junto com o áudio
+                    gb > 2.5 -> -50
+                    gb > 1.5 -> -15
+                    gb > 0.8 -> 0
                     else -> 8
                 }
             }
@@ -199,8 +203,8 @@ class AddonClient {
             it.stream.sizeBytes?.let { size ->
                 val gb = size / 1e9
                 s += when {
-                    gb > 10 -> -20
-                    gb > 4 -> -6
+                    gb > 2.0 -> -60   // áudio >2GB não precisa (é só faixa de áudio)
+                    gb > 1.0 -> -10
                     else -> 0
                 }
             } ?: run { s -= 5 }
@@ -222,15 +226,20 @@ class AddonClient {
         push(groups["unknowable"].orEmpty(), groups["audioOther"].orEmpty(), 2)
         push(groups["unknowable"].orEmpty(), groups["unknowable"].orEmpty(), 2)
 
-        val best = combos.maxWithOrNull(compareByDescending<C> {
-            if (hasUrl(it.v) && hasUrl(it.a)) 1 else 0
-        }.thenByDescending {
-            (if (hasUrl(it.v)) 1 else 0) + (if (hasUrl(it.a)) 1 else 0)
-        }.thenBy {
-            it.level
-        }.thenByDescending {
-            health(it.v) + audioHealth(it.a)
-        })
+        // Pontuação numérica explícita (maior = melhor) — evita bugs de comparador:
+        //  100000: par 100% url (Debrid) muito à frente
+        //   10000: bônus por url no par (tocável direto)
+        //    1000: nível de papel (0 = 4K+algo > 1 = HD+PT > 2 = sem 4K)
+        //   health: seeders + tamanho (fonte viva e rápida)
+        val best = combos
+            .map { c ->
+                val urlBoth = if (hasUrl(c.v) && hasUrl(c.a)) 1 else 0
+                val urlCount = (if (hasUrl(c.v)) 1 else 0) + (if (hasUrl(c.a)) 1 else 0)
+                val score = urlBoth * 100000 + urlCount * 10000 + (3 - c.level) * 1000 + health(c.v) + audioHealth(c.a)
+                c to score
+            }
+            .maxByOrNull { it.second }
+            ?.first
 
         return best?.let { Pair(it.v, it.a) }
     }
