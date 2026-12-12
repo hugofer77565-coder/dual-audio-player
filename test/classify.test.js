@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { classifyStream, organizeStreams } from "../src/classify.js";
 import { buildMpvCommand } from "../src/mpv.js";
-
 test("classifica 4K legendado como video4k (sem PT)", () => {
   const c = classifyStream({ name: "Movie.2026.2160p.UHD.BluRay.REMUX.HEVC.HDR.mkv" });
   assert.equal(c.group, "video4k");
