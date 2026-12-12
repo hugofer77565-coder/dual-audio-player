@@ -9,3 +9,12 @@ npm-debug.log*
 
 # Cache de torrents baixados (smoke test / serve)
 .cache/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.apk
+*.aab

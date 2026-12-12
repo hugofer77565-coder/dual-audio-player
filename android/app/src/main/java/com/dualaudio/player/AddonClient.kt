@@ -1,0 +1,237 @@
+package com.dualaudio.player
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Cliente de addons Stremio — porta do protótipo Node (src/index.js).
+ * Consulta /manifest.json e /stream/{type}/{id}.json de cada addon,
+ * classifica os streams e escolhe o melhor par vídeo+áudio.
+ */
+data class Stream(
+    val title: String,
+    val url: String?,
+    val infoHash: String?,
+    val fileIdx: Int?,
+    val seeders: Int?,
+    val sizeBytes: Long?,
+    val behaviorHints: JSONObject?,
+) {
+    val isUrl: Boolean get() = url != null
+    val isTorrent: Boolean get() = infoHash != null
+}
+
+data class StreamClassified(
+    val stream: Stream,
+    val group: String, // video4k | audioPt | audioOther | unknowable
+    val pt: Boolean,
+    val is4k: Boolean,
+    val score: Int,
+)
+
+data class Pair(
+    val video: StreamClassified,
+    val audio: StreamClassified,
+) {
+    val playable: Boolean get() = video.stream.isUrl && audio.stream.isUrl
+}
+
+class AddonClient {
+
+    companion object {
+        val DEFAULT_ADDONS = listOf(
+            "https://torrentio.strem.fun",
+            "https://torrentio.strem.fun/realdebrid",
+            "https://mediafusion.elfhosted.com",
+            "https://comet.elfhosted.com",
+            "https://jackettio.elfhosted.com",
+        )
+
+        // Regex de PT-BR (porta do classify.js)
+        private val PT_RE = Regex("(pt[\\s._-]?br|portugues|português|brazilian|brasileiro|nacional|dublado|dubbed|legendado\\s*pt|dual[\\s._-]*audio|áudio\\s*dual|a\\s*origem)", RegexOption.IGNORE_CASE)
+        private val OTHER_LANG_RE = Regex("hindi|tamil|telugu|castellano|español|spanish|latino|\\blat\\b|cinecalidad|newpct|descargas2020|french|français|vff|vf2|vostfr|italian|italiano|\\bita\\b|german|deutsch|\\bger\\b|russian|рус|\\bukr\\b|chinese|\\bchin\\b|\\bjap\\b|korean|polish|\\bcz\\b|\\bhun\\b", RegexOption.IGNORE_CASE)
+        private val RES_4K_RE = Regex("(?:^|[\\s._-])(?:2160p|4k)(?:[\\s._-]|$)", RegexOption.IGNORE_CASE)
+        private val RES_HD_RE = Regex("1080p|720p", RegexOption.IGNORE_CASE)
+        private val SEEDERS_RE = Regex("👤\\s*(\\d+)")
+        private val SIZE_RE = Regex("💾\\s*([\\d.]+)\\s*(GB|MB|KB)", RegexOption.IGNORE_CASE)
+        private val PLACEHOLDER_RE = Regex("configure|access streams|kindly|setup|set up|api key|token|login", RegexOption.IGNORE_CASE)
+    }
+
+    suspend fun fetchJson(url: String, timeoutMs: Int = 15000): JSONObject? =
+        withContext(Dispatchers.IO) {
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "DualAudioPlayer/0.1")
+            }
+            try {
+                val code = conn.responseCode
+                if (code !in 200..299) throw IOException("HTTP $code — $url")
+                val text = conn.inputStream.bufferedReader().readText()
+                if (text.isBlank()) null else JSONObject(text)
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+    fun streamTitle(s: JSONObject): String =
+        s.optJSONObject("behaviorHints")?.optString("filename", "")
+            ?.takeIf { it.isNotBlank() }
+            ?: s.optString("title").takeIf { it.isNotBlank() }
+            ?: s.optString("name")
+            ?: ""
+
+    private fun isReal4k(title: String): Boolean {
+        if (RES_4K_RE.containsMatchIn(title)) return true
+        return title.contains("uhd", true) && (title.contains("2160p", true) || title.contains("4k", true))
+    }
+
+    private fun matchPt(title: String): Boolean {
+        val hasOther = OTHER_LANG_RE.containsMatchIn(title)
+        if (!hasOther && PT_RE.containsMatchIn(title)) return true
+        // pt-br explícito vence outros idiomas
+        return Regex("pt[\\s._-]?br|portugues|português|brazilian|brasileiro|nacional", RegexOption.IGNORE_CASE).containsMatchIn(title)
+    }
+
+    private fun isPlaceholder(s: JSONObject): Boolean = PLACEHOLDER_RE.containsMatchIn(streamTitle(s))
+
+    fun classify(s: JSONObject): StreamClassified {
+        val title = streamTitle(s)
+        val pt = matchPt(title)
+        val is4k = isReal4k(title)
+        val isHd = RES_HD_RE.containsMatchIn(title)
+
+        val group = when {
+            is4k -> "video4k"
+            pt -> "audioPt"
+            isHd -> "audioOther"
+            else -> "unknowable"
+        }
+
+        var score = 0
+        if (is4k) score += 40
+        if (RES_HD_RE.containsMatchIn(title)) score += 30
+        if (title.contains("bluray", true) || title.contains("remux", true)) score += 10
+        if (title.contains("hdr", true) || title.contains("dolby", true)) score += 3
+
+        val bh = s.optJSONObject("behaviorHints")
+        return StreamClassified(
+            stream = Stream(
+                title = title,
+                url = s.optString("url").takeIf { it.isNotBlank() },
+                infoHash = s.optString("infoHash").takeIf { it.isNotBlank() },
+                fileIdx = if (s.has("fileIdx")) s.optInt("fileIdx") else null,
+                seeders = SEEDERS_RE.find(s.optString("title"))?.groupValues?.get(1)?.toIntOrNull(),
+                sizeBytes = SIZE_RE.find(s.optString("title"))?.let {
+                    val v = it.groupValues[1].toDoubleOrNull() ?: 0.0
+                    when (it.groupValues[2].uppercase()) {
+                        "GB" -> (v * 1e9).toLong()
+                        "MB" -> (v * 1e6).toLong()
+                        else -> (v * 1e3).toLong()
+                    }
+                },
+                behaviorHints = bh,
+            ),
+            group = group,
+            pt = pt,
+            is4k = is4k,
+            score = score,
+        )
+    }
+
+    /**
+     * Busca streams de um addon e retorna os classificados (sem placeholders).
+     */
+    suspend fun fetchStreams(addon: String, type: String, imdbId: String): List<StreamClassified> {
+        val base = addon.trimEnd('/')
+        val manifest = fetchJson("$base/manifest.json") ?: return emptyList()
+        val types = manifest.optJSONArray("resources")
+            ?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    val r = arr.optJSONObject(i)
+                    if (r?.optString("name") == "stream") r.optJSONArray("types") else null
+                }.flatMap { typesArr -> (0 until typesArr.length()).map { typesArr.optString(it) } }
+            } ?: emptyList()
+
+        val useType = when {
+            types.contains(type) -> type
+            types.contains("movie") -> "movie"
+            else -> "movie"
+        }
+
+        val data = fetchJson("$base/stream/$useType/$imdbId.json") ?: return emptyList()
+        val streams = data.optJSONArray("streams") ?: return emptyList()
+        val result = mutableListOf<StreamClassified>()
+        for (i in 0 until streams.length()) {
+            val s = streams.optJSONObject(i) ?: continue
+            if (isPlaceholder(s)) continue
+            result.add(classify(s))
+        }
+        return result
+    }
+
+    /**
+     * Escolhe o melhor par (porta do pair.js): prioriza url > health (seeders+size).
+     */
+    fun bestPair(groups: Map<String, List<StreamClassified>>): Pair? {
+        fun health(it: StreamClassified): Double {
+            var s = it.score.toDouble()
+            val seeds = it.stream.seeders ?: 0
+            s += minOf(50.0, seeds / 4.0)
+            it.stream.sizeBytes?.let { size ->
+                val gb = size / 1e9
+                s += when {
+                    gb > 30 -> -25
+                    gb > 10 -> -12
+                    gb > 4 -> -4
+                    else -> 8
+                }
+            }
+            return s
+        }
+        fun audioHealth(it: StreamClassified): Double {
+            var s = health(it)
+            it.stream.sizeBytes?.let { size ->
+                val gb = size / 1e9
+                s += when {
+                    gb > 10 -> -20
+                    gb > 4 -> -6
+                    else -> 0
+                }
+            } ?: run { s -= 5 }
+            return s
+        }
+        val hasUrl = { it: StreamClassified -> it.stream.isUrl }
+
+        data class C(val level: Int, val v: StreamClassified, val a: StreamClassified)
+        val combos = mutableListOf<C>()
+        fun push(vArr: List<StreamClassified>, aArr: List<StreamClassified>, level: Int) {
+            for (v in vArr) for (a in aArr) if (v !== a) combos.add(C(level, v, a))
+        }
+        push(groups["video4k"].orEmpty(), groups["audioPt"].orEmpty(), 0)
+        push(groups["video4k"].orEmpty(), groups["audioOther"].orEmpty(), 0)
+        push(groups["video4k"].orEmpty(), groups["unknowable"].orEmpty(), 0)
+        push(groups["audioOther"].orEmpty(), groups["audioPt"].orEmpty(), 1)
+        push(groups["unknowable"].orEmpty(), groups["audioPt"].orEmpty(), 1)
+        push(groups["audioOther"].orEmpty(), groups["audioOther"].orEmpty(), 2)
+        push(groups["unknowable"].orEmpty(), groups["audioOther"].orEmpty(), 2)
+        push(groups["unknowable"].orEmpty(), groups["unknowable"].orEmpty(), 2)
+
+        val best = combos.maxWithOrNull(compareByDescending<C> {
+            (hasUrl(it.v) && hasUrl(it.a)).toInt()
+        }.thenByDescending {
+            hasUrl(it.v).toInt() + hasUrl(it.a).toInt()
+        }.thenBy {
+            it.level
+        }.thenByDescending {
+            health(it.v) + audioHealth(it.a)
+        })
+
+        return best?.let { Pair(it.v, it.a) }
+    }
+}

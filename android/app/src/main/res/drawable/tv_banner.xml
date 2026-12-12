@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Banner para Android TV -->
+    <path
+        android:fillColor="#1A1A2E"
+        android:pathData="M0,0 L320,0 L320,180 L0,180 Z" />
+    <path
+        android:fillColor="#E94560"
+        android:pathData="M160,40 L190,140 L130,140 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M160,55 L170,100 L150,100 Z" />
+    <path
+        android:fillColor="#0F3460"
+        android:pathData="M110,150 A45,45 0 1 0 210,150 L195,150 A30,30 0 1 1 125,150 Z" />
+</vector>

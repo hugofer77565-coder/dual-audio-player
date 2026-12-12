@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Ícone: "A" estilizado (áudio) sobre fundo escuro -->
+    <path
+        android:fillColor="#E94560"
+        android:pathData="M54,20 L70,72 L38,72 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30 L62,52 L46,52 Z" />
+    <path
+        android:fillColor="#0F3460"
+        android:pathData="M30,78 A30,30 0 1 0 78,78 L70,78 A22,22 0 1 1 38,78 Z" />
+</vector>
