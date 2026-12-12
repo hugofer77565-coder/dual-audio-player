@@ -19,9 +19,14 @@ import { createServer } from "node:http";
  * - `serve(port)`: HTTP server com Range requests (seek no mpv).
  */
 export class TorrentServer {
-  constructor(port = 11470) {
+  /**
+   * @param {number} port
+   * @param {object} [options]
+   * @param {object} [options.client] WebTorrent client injetado (testes evitam conectar na rede)
+   */
+  constructor(port = 11470, { client } = {}) {
     this.port = port;
-    this.client = new WebTorrent();
+    this.client = client ?? new WebTorrent();
     this.torrents = new Map(); // infoHash -> torrent
     this.server = null;
   }
