@@ -86,6 +86,32 @@ test("organizeStreams remove placeholder de configuração (Jackettio)", () => {
   assert.equal(total, 1); // só o filme real sobrou
 });
 
+test("A Origem com Dual Audio (sem outro idioma) é PT-BR provável", () => {
+  const c = classifyStream({ name: "A Origem 2010 1080p BluRay x264-Belex - Dual Audio + Legenda.mkv" });
+  assert.equal(c.pt, true, "release BR típico: título BR + dual audio sem outro idioma");
+  assert.equal(c.group, "audioPt");
+});
+
+test("A Origem com Dual Audio ESPANHOL não é PT-BR", () => {
+  const c = classifyStream({ name: "A Origem 2010 1080p Dual Audio Español-Inglés.mkv" });
+  assert.equal(c.pt, false, "outro idioma explícito anula o indício BR");
+});
+
+test("Dual Audio Hindi+English NÃO é PT-BR", () => {
+  const c = classifyStream({ name: "Movie.2026.1080p.Dual.Audio.English.Hindi.MP4.mkv" });
+  assert.equal(c.pt, false);
+});
+
+test("Dual Audio PT-BR continua sendo PT-BR", () => {
+  const c = classifyStream({ name: "Movie.2026.1080p.Dual.Audio.PT-BR.x264.mkv" });
+  assert.equal(c.pt, true);
+});
+
+test("DUBLADO em pt é PT-BR; DUBLADO russo não", () => {
+  assert.equal(classifyStream({ name: "Movie.DUBLADO.PT.mkv" }).pt, true);
+  assert.equal(classifyStream({ name: "Movie.Russian.Dub.mkv" }).pt, false);
+});
+
 test("buildMpvCommand monta comando básico", () => {
   const cmd = buildMpvCommand({
     video: { url: "https://a.example/video.mkv" },

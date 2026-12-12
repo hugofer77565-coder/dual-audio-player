@@ -7,12 +7,31 @@
 /**
  * Marcadores de áudio em português (Brasil). Ordem importa: primeiros têm prioridade.
  * Cada entrada: { label, re } — `re` é testado contra o título inteiro (case-insensitive).
+ *
+ * Regra central: só marcamos PT-BR quando há indicação EXPLÍCITA de idioma de áudio.
+ * "A Origem", "Dual Audio" ou "Legenda" sozinhos NÃO bastam (o release pode ser
+ * EN+ES, EN+IT etc. com o título BR). Isso evita falsos positivos.
  */
 const PT_MARKERS = [
-  { label: "dual pt-br", re: /(?:dual|áudio|audio)[\s._-]*(?:pt|br|portugues|português|brasil|brazil)/i },
-  // "BRRip" casa o padrão acima? Não: este exige "dual/audio" antes de pt/br.
-  // Exige "dublado|legendado|nacional|portugues" explícito OU pt/br separado:
-  { label: "pt-br", re: /(?:pt[\s._-]?br|portugues|português|brazilian|brasileiro|dublado|dubbed|legendado\s*pt|nacional|origem)/i },
+  { label: "pt-br", re: /(?:pt[\s._-]?br|portugues|português|brazilian|brasileiro|nacional)/i },
+  // "Dublado" (BR) ou "dubbed" só contam se não vierem de outra língua com força igual.
+  { label: "dublado", re: /(?:dublado|dubbed|legendado\s*pt)/i },
+  // Indícios "prováveis" de release BR: "dual audio" sem outro idioma, ou título BR ("A Origem").
+  // Não são garantia — o usuário confirma na escolha manual (--choose).
+  { label: "provavel-br", re: /(?:dual[\s._-]*audio|áudio\s*dual|a\s*origem)/i },
+];
+
+/** Indica outro idioma com força — se presente, o stream NÃO é PT-BR. */
+const OTHER_LANG_MARKERS = [
+  /hindi|tamil|telugu/i,
+  /castellano|español|spanish|latino|\blat\b/i,
+  /cinecalidad|newpct|descargas2020|mexican|riiftrax|rifftrax/i,
+  /french|français|vff|vf2|vostfr/i,
+  /italian|italiano|ita\b/i,
+  /german|deutsch|ger\b/i,
+  /russian|рус|ukr\b/i,
+  /chinese|chin|jap\b|korean/i,
+  /polish|cz|hun\b/i,
 ];
 
 /** Marcadores de resolução 4K (exclui upscales fake como DS4K / 4KLight). */
@@ -43,11 +62,17 @@ function qualityScore(title = "") {
 
 /**
  * Retorna o marcador de PT-BR que bateu (ou null).
+ * Aplica a regra de idiomas concorrentes: se o título indica outro idioma
+ * com força, não marca como PT-BR (ex: "Dual Audio Hindi+English").
  * @param {string} title
  */
 function matchPt(title) {
+  const hasOtherLang = OTHER_LANG_MARKERS.some((re) => re.test(title));
   for (const m of PT_MARKERS) {
-    if (m.re.test(title)) return m.label;
+    if (!m.re.test(title)) continue;
+    // Marcadores fracos (dublado/provável) exigem ausência de outro idioma.
+    if (m.label !== "pt-br" && hasOtherLang) continue;
+    return m.label;
   }
   return null;
 }

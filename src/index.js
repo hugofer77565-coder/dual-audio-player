@@ -19,16 +19,18 @@ import { fetchManifest, fetchStreams, DEFAULT_ADDONS, deliverySummary } from "./
 import { organizeStreams } from "./classify.js";
 import { buildMpvCommand, findMpvBinary } from "./mpv.js";
 import { bestPair, describeDelivery } from "./pair.js";
+import { choosePair } from "./choose.js";
 
 const args = process.argv.slice(2);
 
-const FLAGS = new Set(["--json", "--play", "--help", "-h", "--serve"]);
+const FLAGS = new Set(["--json", "--play", "--help", "-h", "--serve", "--choose"]);
 const positional = args.filter((a) => !FLAGS.has(a));
 
 const asJson = args.includes("--json");
 const doPlay = args.includes("--play");
 const doHelp = args.includes("--help") || args.includes("-h");
 const doServe = args.includes("--serve");
+const doChoose = args.includes("--choose");
 
 const [typeArg = "movie", imdbId, ...extraAddons] = positional;
 const TYPE = typeArg === "series" || typeArg === "tv" ? "series" : "movie";
@@ -147,6 +149,11 @@ async function main() {
   }
   requireImdbId();
 
+  if (asJson && doChoose) {
+    console.error("✗ --json e --choose não combinam (escolha manual é interativa).");
+    process.exit(1);
+  }
+
   const mpvBin = findMpvBinary();
   if (doPlay && !mpvBin) {
     console.error("✗ mpv não encontrado. Instale mpv ou mpv.net (winget install mpv.net).");
@@ -177,7 +184,7 @@ async function main() {
   }
 
   const groups = organizeStreams(allStreams);
-  const pair = bestPair(groups);
+  const pair = doChoose ? await choosePair(groups) : bestPair(groups);
 
   if (asJson) {
     const out = toJson(groups, pair);
