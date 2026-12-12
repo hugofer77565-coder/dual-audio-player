@@ -34,10 +34,11 @@ const OTHER_LANG_MARKERS = [
   /polish|cz|hun\b/i,
 ];
 
-/** Marcadores de resolução 4K (exclui upscales fake como DS4K / 4KLight). */
-const RES_4K_MARKERS = [
-  /(?:^|[\s._-])(?:2160p|4k|uhd)(?:[\s._-]|$)/i,
-];
+/** Retorna true se o título indica 4K real (2160p/4k, ou uhd junto de 2160p/4k). */
+function isReal4k(title) {
+  if (/(?:^|[\s._-])(?:2160p|4k)(?:[\s._-]|$)/i.test(title)) return true;
+  return /uhd/i.test(title) && /2160p|4k/i.test(title);
+}
 
 /** Marcadores de resolução HD (abaixo de 4K). */
 const RES_HD_MARKERS = [
@@ -58,6 +59,30 @@ function qualityScore(title = "") {
   if (/web-?dl|webrip/i.test(title)) score -= 5;
   if (/hdr|dolby/i.test(title)) score += 3;
   return score;
+}
+
+/**
+ * Extrai o número de seeders do title do Torrentio (formato "👤 323 💾 8.91 GB ⚙️ tracker").
+ * Os seeders/tamanho ficam no campo `title` do stream, não no `filename`.
+ * @returns {number|null}
+ */
+export function seedersOf(s) {
+  const title = s?.title ?? s?.name ?? "";
+  const m = title.match(/👤\s*(\d+)/);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+/**
+ * Extrai o tamanho do arquivo do title (formato "💾 8.91 GB" / "💾 850 MB").
+ * @returns {number|null} bytes
+ */
+export function sizeOf(s) {
+  const title = s?.title ?? s?.name ?? "";
+  const m = title.match(/💾\s*([\d.]+)\s*(GB|MB|KB)/i);
+  if (!m) return null;
+  const v = parseFloat(m[1]);
+  const unit = m[2].toUpperCase();
+  return unit === "GB" ? v * 1e9 : unit === "MB" ? v * 1e6 : v * 1e3;
 }
 
 /**
@@ -98,7 +123,7 @@ export function streamTitle(s) {
 export function classifyStream(s) {
   const title = streamTitle(s);
   const pt = matchPt(title);
-  const is4k = RES_4K_MARKERS.some((re) => re.test(title));
+  const is4k = isReal4k(title);
   const isHd = RES_HD_MARKERS.some((re) => re.test(title));
 
   let group;
@@ -112,6 +137,8 @@ export function classifyStream(s) {
     pt: !!pt,
     is4k,
     score: qualityScore(title),
+    seeders: seedersOf(s),
+    size: sizeOf(s),
     title,
   };
 }

@@ -125,6 +125,8 @@ function toJson(groups, pair) {
           pt: it.pt,
           is4k: it.is4k,
           score: it.score,
+          seeders: it.seeders ?? null,
+          size: it.size ?? null,
           url: it.stream.url ?? null,
           infoHash: it.stream.infoHash ?? null,
           fileIdx: it.stream.fileIdx ?? null,
@@ -134,8 +136,8 @@ function toJson(groups, pair) {
     ),
     pair: pair
       ? {
-          video: { title: pair.video.title, url: pair.video.stream.url ?? null, infoHash: pair.video.stream.infoHash ?? null, fileIdx: pair.video.stream.fileIdx ?? null },
-          audio: { title: pair.audio.title, url: pair.audio.stream.url ?? null, infoHash: pair.audio.stream.infoHash ?? null, fileIdx: pair.audio.stream.fileIdx ?? null },
+          video: { title: pair.video.title, url: pair.video.stream.url ?? null, infoHash: pair.video.stream.infoHash ?? null, fileIdx: pair.video.stream.fileIdx ?? null, seeders: pair.video.seeders ?? null, size: pair.video.size ?? null },
+          audio: { title: pair.audio.title, url: pair.audio.stream.url ?? null, infoHash: pair.audio.stream.infoHash ?? null, fileIdx: pair.audio.stream.fileIdx ?? null, seeders: pair.audio.seeders ?? null, size: pair.audio.size ?? null },
           playable: !!(pair.video.stream.url && pair.audio.stream.url),
         }
       : null,
