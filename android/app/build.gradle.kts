@@ -29,8 +29,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
     }
 
     buildFeatures {
@@ -46,7 +48,8 @@ android {
 }
 
 dependencies {
-    implementation(files("libs/mpv-android.aar"))
+    // AAR local do libmpv (android/libs — raiz do projeto Android)
+    implementation(files("${rootProject.projectDir}/libs/mpv-android.aar"))
 
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")

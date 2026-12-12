@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.SurfaceView
 import com.edde746.mpv.MpvEvent
 import com.edde746.mpv.MpvPlayer
+import com.edde746.mpv.MpvPlayerConfig
 import com.edde746.mpv.PropertyFormat
 
 /**
@@ -32,13 +33,13 @@ class MpvPlayerView(private val context: Context, private val surface: SurfaceVi
                 }
             },
             hookTimeoutMillis = 3_000
-        ) { cfg ->
-            // Pré-configura o mpv: hardware decode + áudio externo
-            cfg.setOption("vo", "gpu")
-            cfg.setOption("hwdec", "mediacodec")
-            cfg.setOption("audio-file", audioUrl)
+        ) {
+            // Receiver: MpvPlayerConfig — pré-configura o mpv (hardware decode + áudio externo)
+            setOption("vo", "gpu")
+            setOption("hwdec", "mediacodec")
+            setOption("audio-file", audioUrl)
             if (audioDelaySeconds != 0.0) {
-                cfg.setOption("audio-delay", audioDelaySeconds.toString())
+                setOption("audio-delay", audioDelaySeconds.toString())
             }
         }
         player = p

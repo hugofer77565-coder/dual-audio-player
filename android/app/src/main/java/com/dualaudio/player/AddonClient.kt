@@ -223,9 +223,9 @@ class AddonClient {
         push(groups["unknowable"].orEmpty(), groups["unknowable"].orEmpty(), 2)
 
         val best = combos.maxWithOrNull(compareByDescending<C> {
-            (hasUrl(it.v) && hasUrl(it.a)).toInt()
+            if (hasUrl(it.v) && hasUrl(it.a)) 1 else 0
         }.thenByDescending {
-            hasUrl(it.v).toInt() + hasUrl(it.a).toInt()
+            (if (hasUrl(it.v)) 1 else 0) + (if (hasUrl(it.a)) 1 else 0)
         }.thenBy {
             it.level
         }.thenByDescending {
