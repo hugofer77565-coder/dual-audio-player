@@ -36,6 +36,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var videoText: TextView
     private lateinit var audioText: TextView
     private lateinit var playBtn: Button
+    private lateinit var delayMinus: Button
+    private lateinit var delayPlus: Button
+    private lateinit var delayText: TextView
 
     private var player: MpvPlayerView? = null
     private var currentPair: Pair? = null
@@ -54,8 +57,13 @@ class MainActivity : AppCompatActivity() {
         videoText = findViewById(R.id.video_text)
         audioText = findViewById(R.id.audio_text)
         playBtn = findViewById(R.id.play_btn)
+        delayMinus = findViewById(R.id.delay_minus)
+        delayPlus = findViewById(R.id.delay_plus)
+        delayText = findViewById(R.id.delay_text)
 
         playBtn.setOnClickListener { startPlayback() }
+        delayMinus.setOnClickListener { adjustDelay(-0.5) }
+        delayPlus.setOnClickListener { adjustDelay(0.5) }
 
         // o SurfaceView precisa estar pronto antes do mpv attach
         surface.holder.addCallback(object : android.view.SurfaceHolder.Callback {
@@ -128,6 +136,8 @@ class MainActivity : AppCompatActivity() {
         }
         statusText.text = "Tocando..."
         player?.play(video.url, audio.url, currentDelay)
+        delayMinus.isEnabled = true
+        delayPlus.isEnabled = true
     }
 
     /** D-pad: esquerda/direita ajustam o delay A/V (±50ms). */
@@ -142,9 +152,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun adjustDelay(delta: Double) {
-        currentDelay = (currentDelay + delta).let { kotlin.math.round(it * 100) / 100.0 }
+        currentDelay = (currentDelay + delta).let { kotlin.math.round(it * 20) / 20.0 }
         player?.setAudioDelay(currentDelay)
-        statusText.text = "Delay áudio: ${currentDelay}s  (use ←/→)"
+        val text = "Delay: %.1fs".format(currentDelay)
+        statusText.text = "Delay áudio: ${text}  (←/→ ou botões)"
+        delayText.text = text
     }
 
     override fun onDestroy() {
