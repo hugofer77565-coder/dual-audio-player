@@ -289,8 +289,24 @@ e em vez do libtorrent4j (que não resolve o disco). Razões:
 ### Status do objetivo do usuário
 
 - ✅ Vídeo 4K de uma fonte + áudio PT-BR de OUTRA fonte **tocando na TV**.
-- ⏳ Falta: escolha manual do par (hoje automática), catálogo/busca por IMDb,
-  e confirmar imagem no display (o áudio já sai pelo hardware; o decoder renderiza).
+- ✅ **CONFIRMADO PELO USUÁRIO (2026-12-12 ~22:30):** "deu certo o video está em 4k e o audio em portugues".
+  Playback estável (200s+), vídeo 3840×1598 HEVC 4K (hwdec mediacodec) + áudio do release
+  brasileiro "A Origem 210GJI" (dublado PT-BR), streaming 100% em RAM (disco intacto).
+- ✅ **Seleção de faixa de áudio na TV** (botão "🎵 Faixas"): overlay com track-list do mpv,
+  navegável por D-pad, seleciona `aid` do segundo vídeo (para releases dual audio).
+- ✅ **Fallback automático de par**: se um par não conecta aos peers, tenta o próximo
+  (resolveu torrents com seeders falsos).
+- ⏳ Faltam melhorias: catálogo/busca por IMDb ID (hoje fixo tt1375666), escolha manual
+  do par na lista (hoje automática com fallback), e refinamento da heurística PT-BR.
+
+### Validação final (dados da TV)
+
+```
+PROG t=209,9s 3840x1598 hwdec=mediacodec pause=false   (avançando, estável)
+Vídeo:  Inception (2010) [2160p] [4K] [BluRay] [5.1] — 359.8MB em RAM @ 1.2MB/s
+Áudio:  A Origem 210GJI (BR) — 316.5MB em RAM @ 1.3MB/s
+Disco:  /data 4.8G 3.1G 1.5G 67%  (intacto — cache 100% RAM)
+```
 
 ---
 
