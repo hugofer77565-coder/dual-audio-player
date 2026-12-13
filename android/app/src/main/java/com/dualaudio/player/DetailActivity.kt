@@ -71,6 +71,7 @@ class DetailActivity : AppCompatActivity() {
 
     private var imdbId = "tt1375666"
     private var type = "movie"
+    private var pendingChosenPair: DualPair? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,6 +79,35 @@ class DetailActivity : AppCompatActivity() {
 
         imdbId = intent.getStringExtra("id") ?: "tt1375666"
         type = intent.getStringExtra("type") ?: "movie"
+
+        // Par pré-escolhido na StreamsActivity (vídeo + áudio do usuário)
+        val vIh = intent.getStringExtra("video_ih")?.takeIf { it.isNotBlank() }
+        val aIh = intent.getStringExtra("audio_ih")?.takeIf { it.isNotBlank() }
+        val vUrl = intent.getStringExtra("video_url")?.takeIf { it.isNotBlank() }
+        val aUrl = intent.getStringExtra("audio_url")?.takeIf { it.isNotBlank() }
+        pendingChosenPair = if ((vIh != null || vUrl != null) && (aIh != null || aUrl != null)) {
+            val v = Stream(
+                title = intent.getStringExtra("video_title") ?: "Vídeo",
+                url = vUrl,
+                infoHash = vIh,
+                fileIdx = intent.getIntExtra("video_fileidx", 0),
+                seeders = null,
+                sizeBytes = null,
+                behaviorHints = null,
+            )
+            val a = Stream(
+                title = intent.getStringExtra("audio_title") ?: "Áudio",
+                url = aUrl,
+                infoHash = aIh,
+                fileIdx = intent.getIntExtra("audio_fileidx", 0),
+                seeders = null,
+                sizeBytes = null,
+                behaviorHints = null,
+            )
+            val vc = StreamClassified(v, "video4k", false, false, 0)
+            val ac = StreamClassified(a, "audioOther", false, false, 0)
+            DualPair(vc, ac)
+        } else null
 
         surface = findViewById(R.id.player_surface)
         surface.isFocusable = true
@@ -134,6 +164,7 @@ class DetailActivity : AppCompatActivity() {
     private fun loadMeta() {
         scope.launch {
             val meta = withContext(Dispatchers.IO) { catalogClient.meta(this@DetailActivity, type, imdbId) }
+            val chosPattern = pendingChosenPair
             if (meta != null) {
                 metaHeader.visibility = View.VISIBLE
                 metaName.text = meta.name
@@ -142,12 +173,24 @@ class DetailActivity : AppCompatActivity() {
                     Glide.with(metaPoster).load(meta.poster).fitCenter().into(metaPoster)
                 }
                 Log.i(tag, "meta carregado: ${meta.name} (${meta.year}) — id=$imdbId")
+                if (chosPattern != null) {
+                    // Par pré-escolhido na tela de streams → toca direto
+                    controlsVisible(true)
+                    candidatePairs = listOf(chosPattern)
+                    startPlayback()
+                    return@launch
+                }
                 // Foco inicial no botão ▶ (controle da TV)
                 watchBtn.requestFocus()
             } else {
                 Log.w(tag, "meta não encontrado para $imdbId")
                 statusText.text = "Meta não encontrada — tocar mesmo assim?"
                 controlsVisible(true)
+                if (chosPattern != null) {
+                    candidatePairs = listOf(chosPattern)
+                    startPlayback()
+                    return@launch
+                }
             }
         }
     }
@@ -174,6 +217,10 @@ class DetailActivity : AppCompatActivity() {
             videoText.text = "VÍDEO: ${pair.video.stream.title.take(90)}"
             audioText.text = "ÁUDIO: ${pair.audio.stream.title.take(90)}"
             playBtn.isEnabled = true
+            playBtn.isFocusable = true
+            playBtn.isFocusableInTouchMode = true
+            playBtn.requestFocus()
+            Log.i(tag, "par sugerido pronto — foco no ▶ Tocar")
         }
     }
 
@@ -332,6 +379,32 @@ class DetailActivity : AppCompatActivity() {
                 }
             }
             return true
+        }
+
+        // Estado PRÉ-playback (player ainda não criado): o usuário precisa
+        // navegar até o botão ▶ (Assistir ou Tocar) e ativar com OK.
+        if (player == null) {
+            val target = if (playBtn.isEnabled) playBtn else watchBtn
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (playBtn.isEnabled) {
+                        startPlayback(); return true
+                    } else if (watchBtn.visibility == View.VISIBLE) {
+                        watchBtn.performClick(); return true
+                    }
+                    return super.dispatchKeyEvent(event)
+                }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (target.visibility == View.VISIBLE) {
+                        target.requestFocus()
+                        return true
+                    }
+                    return super.dispatchKeyEvent(event)
+                }
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE ->
+                    return super.dispatchKeyEvent(event) // sai do Detail
+            }
         }
 
         if (player != null) {

@@ -98,7 +98,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onMovieClick(meta: MetaItem) {
-        val intent = Intent(this, DetailActivity::class.java)
+        // Estilo Stremio: abre a tela de escolha de streams (VÍDEO + ÁUDIO)
+        val intent = Intent(this, StreamsActivity::class.java)
             .putExtra("id", meta.id)
             .putExtra("type", meta.type)
         startActivity(intent)

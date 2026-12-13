@@ -287,4 +287,54 @@ class AddonClient {
             .take(limit)
             .map { DualPair(it.first.v, it.first.a) }
     }
+
+    /**
+     * Ordena streams no estilo do Stremio: as MELHORES primeiro.
+     * Critérios em ordem:
+     *   1. Qualidade/resolução (4K > 1080p > 720p > resto) — pelo score
+     *   2. Seeders (torrent mais vivo = carrega rápido)
+     *   3. Menor tamanho (streaming mais rápido)
+     */
+    fun orderStremio(streams: List<StreamClassified>): List<StreamClassified> {
+        return streams.sortedWith(compareByDescending<StreamClassified> {
+            // nível de resolução
+            val t = it.stream.title
+            when {
+                Regex("(?:2160p|4k|uhd)", RegexOption.IGNORE_CASE).containsMatchIn(t) -> 3000
+                Regex("1080p", RegexOption.IGNORE_CASE).containsMatchIn(t) -> 2000
+                Regex("720p", RegexOption.IGNORE_CASE).containsMatchIn(t) -> 1000
+                else -> 0
+            } + it.score
+        }.thenByDescending {
+            it.stream.seeders ?: 0
+        }.thenBy {
+            it.stream.sizeBytes ?: Long.MAX_VALUE
+        })
+    }
+
+    /** Descrição amigável de um stream (qualidade + codec + seeders + tamanho). */
+    fun describe(s: StreamClassified): String {
+        val title = s.stream.title
+        val badge = when {
+            s.is4k -> "4K "
+            Regex("1080p", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "1080p "
+            Regex("720p", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "720p "
+            else -> ""
+        }
+        val codec = when {
+            Regex("av1", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "AV1 "
+            Regex("(h265|hevc|x265)", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "HEVC "
+            Regex("(h264|x264)", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "H264 "
+            else -> ""
+        }
+        val seeds = s.stream.seeders?.let { "👤$it " } ?: ""
+        val size = s.stream.sizeBytes?.let { formatSize(it) } ?: ""
+        return "$badge$codec$seeds$size".trim()
+    }
+
+    private fun formatSize(bytes: Long): String {
+        val gb = bytes / 1e9
+        val mb = bytes / 1e6
+        return if (gb >= 1) "%.1fGB".format(gb) else "%.0fMB".format(mb)
+    }
 }
