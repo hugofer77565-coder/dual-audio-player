@@ -10,6 +10,15 @@ import com.edde746.mpv.MpvEvent
 import com.edde746.mpv.MpvPlayer
 import com.edde746.mpv.PropertyFormat
 
+/** Uma faixa de áudio do mpv (track-list). */
+data class AudioTrackInfo(
+    val id: Int,
+    val lang: String,
+    val title: String,
+    val selected: Boolean,
+    val external: Boolean,
+)
+
 /**
  * Wrapper do MpvPlayer (libmpv via AAR) para tocar vídeo de uma URL
  * com áudio de outra URL — o caso de uso central do projeto.
@@ -153,6 +162,45 @@ class MpvPlayerView(private val context: Context, private val surface: SurfaceVi
     fun pause(paused: Boolean) {
         mpvHandler.post {
             runCatching { player?.setProperty("pause", paused) }
+        }
+    }
+
+    /**
+     * Lê as faixas de áudio do player (track-list) na thread do mpv e chama
+     * [callback] na main thread com o resultado.
+     *
+     * Inclui as faixas do vídeo principal e as do áudio externo (second source).
+     * É isso que permite escolher a faixa PT-BR do segundo vídeo.
+     */
+    fun fetchAudioTracks(callback: (List<AudioTrackInfo>) -> Unit) {
+        mpvHandler.post {
+            val p = player
+            if (p == null) {
+                mainHandler.post { callback(emptyList()) }
+                return@post
+            }
+            val count = runCatching { p.getInt("track-list/count") }.getOrNull() ?: 0
+            val out = ArrayList<AudioTrackInfo>(count)
+            for (i in 0 until count) {
+                val type = runCatching { p.getString("track-list/$i/type") }.getOrNull() ?: ""
+                if (type != "audio") continue
+                val id = runCatching { p.getInt("track-list/$i/id") }.getOrNull() ?: 0
+                val lang = runCatching { p.getString("track-list/$i/lang") }.getOrNull() ?: ""
+                val title = runCatching { p.getString("track-list/$i/title") }.getOrNull() ?: ""
+                val selected = runCatching { p.getFlag("track-list/$i/selected") }.getOrNull() ?: false
+                val external = runCatching { p.getFlag("track-list/$i/external") }.getOrNull() ?: false
+                out.add(AudioTrackInfo(id, lang, title, selected, external))
+            }
+            Log.i(tag, "faixas de áudio: $out")
+            mainHandler.post { callback(out) }
+        }
+    }
+
+    /** Seleciona uma faixa de áudio pelo id (a propriedade `aid`). */
+    fun selectAudioTrack(id: Int) {
+        mpvHandler.post {
+            runCatching { player?.setProperty("aid", id) }
+                .onFailure { Log.e(tag, "set aid($id) falhou: ${it.message}") }
         }
     }
 

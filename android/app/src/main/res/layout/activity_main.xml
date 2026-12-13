@@ -81,6 +81,14 @@
                 android:text="Delay: 0,0s"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/tracks_btn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:text="🎵 Faixas"
+                android:enabled="false" />
         </LinearLayout>
 
         <TextView
@@ -89,5 +97,41 @@
             android:text="←/→ ajusta delay A/V (controle TV) | −0,5s/+0,5s na tela (celular) | Voltar sai"
             android:textColor="#AAAAAA"
             android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Overlay de seleção de faixa de áudio (do segundo vídeo) -->
+    <LinearLayout
+        android:id="@+id/audio_tracks_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#C0000000"
+        android:orientation="vertical"
+        android:gravity="center"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tracks_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="🎵 Faixas de áudio — escolha (↑/↓ + OK)"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:padding="20dp" />
+
+        <LinearLayout
+            android:id="@+id/tracks_list"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp" />
+
+        <TextView
+            android:id="@+id/tracks_hint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Voltar = fecha"
+            android:textColor="#AAAAAA"
+            android:textSize="14sp"
+            android:padding="8dp" />
     </LinearLayout>
 </FrameLayout>

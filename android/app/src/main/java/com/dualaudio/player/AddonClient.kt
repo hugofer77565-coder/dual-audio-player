@@ -52,15 +52,19 @@ class AddonClient {
         )
 
         // Limite de streams processados por addon (a TV é lenta; o Torrentio
-        // devolve 500 e o Stremio real também limita). O suficiente para achar
-        // o melhor par 4K+PT-BR.
-        private const val MAX_STREAMS_PER_ADDON = 120
+        // devolve 500 e o Stremio real também limita). 260 cobre os principais
+        // releases BR (que têm menos seeders mas são os dublados PT-BR).
+        private const val MAX_STREAMS_PER_ADDON = 260
         // Limite por grupo na escolha do par (evita combinações O(n²) gigantes).
         private const val MAX_PER_GROUP = 12
 
         // Regex de PT-BR (porta do classify.js)
         private val PT_RE = Regex("(pt[\\s._-]?br|portugues|português|brazilian|brasileiro|nacional|dublado|dubbed|legendado\\s*pt|dual[\\s._-]*audio|áudio\\s*dual|a\\s*origem)", RegexOption.IGNORE_CASE)
-        private val OTHER_LANG_RE = Regex("hindi|tamil|telugu|castellano|español|spanish|latino|\\blat\\b|cinecalidad|newpct|descargas2020|french|français|vff|vf2|vostfr|italian|italiano|\\bita\\b|german|deutsch|\\bger\\b|russian|рус|\\bukr\\b|chinese|\\bchin\\b|\\bjap\\b|korean|polish|\\bcz\\b|\\bhun\\b", RegexOption.IGNORE_CASE)
+        // Grupos de release BRASILEIROS confiáveis: sempre têm faixa dublada PT-BR
+        // como áudio (ex: 210GJI, BLUDV/Carlos José, Belex). "A Origem" é o título
+        // nacional de Inception.
+        private val BR_GROUP_RE = Regex("(210GJI|BLUDV|Belex|Carlos\\s*José|Vida\\s*em\\s*HD|toffi|mao\\s*do\\s*rabiscador|Olho\\s*de\\s*Video)", RegexOption.IGNORE_CASE)
+        private val OTHER_LANG_RE = Regex("hindi|tamil|telugu|castellano|español|spanish|latino|\\blat\\b|cinecalidad|newpct|descargas2020|mexican|rifftrax|riiftrax|french|français|vff|vf2|vostfr|italian|italiano|\\bita\\b|german|deutsch|\\bger\\b|russian|рус|\\bukr\\b|chinese|\\bchin\\b|\\bjap\\b|korean|polish|\\bcz\\b|\\bhun\\b", RegexOption.IGNORE_CASE)
         private val RES_4K_RE = Regex("(?:^|[\\s._-])(?:2160p|4k)(?:[\\s._-]|$)", RegexOption.IGNORE_CASE)
         private val RES_HD_RE = Regex("1080p|720p", RegexOption.IGNORE_CASE)
         private val SEEDERS_RE = Regex("👤\\s*(\\d+)")
@@ -99,10 +103,14 @@ class AddonClient {
     }
 
     private fun matchPt(title: String): Boolean {
+        // Grupo BR (210GJI, BLUDV/Carlos José, Belex...) → release nacional com
+        // faixa dublada PT-BR garantida (mesmo que o título diga "dual audio").
+        if (BR_GROUP_RE.containsMatchIn(title)) return true
+        // "A Origem" (título BR de Inception) + sem outro idioma forte → nacional.
         val hasOther = OTHER_LANG_RE.containsMatchIn(title)
         if (!hasOther && PT_RE.containsMatchIn(title)) return true
-        // pt-br explícito vence outros idiomas
-        return Regex("pt[\\s._-]?br|portugues|português|brazilian|brasileiro|nacional", RegexOption.IGNORE_CASE).containsMatchIn(title)
+        // pt-br / dublado explícito vence (ex: "Dual Audio [Português]").
+        return Regex("pt[\\s._-]?br|portugues|português|brazilian|brasileiro|nacional|dublado", RegexOption.IGNORE_CASE).containsMatchIn(title)
     }
 
     private fun isPlaceholder(s: JSONObject): Boolean = PLACEHOLDER_RE.containsMatchIn(streamTitle(s))
@@ -198,10 +206,15 @@ class AddonClient {
     /**
      * Escolhe o melhor par (porta do pair.js): prioriza url > health (seeders+size).
      */
-    fun bestPair(groups: Map<String, List<StreamClassified>>): Pair? {
-        // A Mi TV Stick 4K tem ~4.8GB de disco total. Um stream >2GB não toca
-        // (o libtorrent precisa gravar as peças no disco). Penalizamos forte
-        // para preferir pares que realmente caibam e toquem.
+    fun bestPair(groups: Map<String, List<StreamClassified>>): Pair? =
+        bestPairs(groups, 1).firstOrNull()
+
+    /**
+     * Retorna os N melhores pares, ordenados do melhor para o pior.
+     * Usado pelo fallback automático: se o primeiro par não conectar aos peers
+     * (torrent morto), tenta o próximo.
+     */
+    fun bestPairs(groups: Map<String, List<StreamClassified>>, limit: Int): List<Pair> {
         fun health(it: StreamClassified): Double {
             var s = it.score.toDouble()
             val seeds = it.stream.seeders ?: 0
@@ -244,30 +257,34 @@ class AddonClient {
         fun push(vArr: List<StreamClassified>, aArr: List<StreamClassified>, level: Int) {
             for (v in vArr) for (a in aArr) if (v !== a) combos.add(C(level, v, a))
         }
+        // Ordem de preferência de papel — o objetivo central é 4K + PT-BR:
+        //   nível 0: vídeo 4K + áudio PT-BR  (o ideal — vence qualquer outro)
+        //   nível 1: vídeo 4K + áudio outro  (4K sem PT-BR)
+        //   nível 2: vídeo HD + áudio PT-BR
+        //   nível 3+: sem 4K ou sem PT-BR (pior)
         push(topN("video4k"), topN("audioPt"), 0)
-        push(topN("video4k"), topN("audioOther"), 0)
-        push(topN("video4k"), topN("unknowable"), 0)
-        push(topN("audioOther"), topN("audioPt"), 1)
-        push(topN("unknowable"), topN("audioPt"), 1)
-        push(topN("audioOther"), topN("audioOther"), 2)
-        push(topN("unknowable"), topN("audioOther"), 2)
-        push(topN("unknowable"), topN("unknowable"), 2)
+        push(topN("video4k"), topN("audioOther"), 1)
+        push(topN("video4k"), topN("unknowable"), 2)
+        push(topN("audioOther"), topN("audioPt"), 3)
+        push(topN("unknowable"), topN("audioPt"), 3)
+        push(topN("audioOther"), topN("audioOther"), 4)
+        push(topN("unknowable"), topN("audioOther"), 4)
+        push(topN("unknowable"), topN("unknowable"), 5)
 
         // Pontuação numérica explícita (maior = melhor) — evita bugs de comparador:
         //  100000: par 100% url (Debrid) muito à frente
         //   10000: bônus por url no par (tocável direto)
-        //    1000: nível de papel (0 = 4K+algo > 1 = HD+PT > 2 = sem 4K)
+        //    3000: nível de papel (0 = 4K+PT-BR > 1 = 4K > 2 = HD+PT > ...)
         //   health: seeders + tamanho (fonte viva e rápida)
-        val best = combos
+        return combos
             .map { c ->
                 val urlBoth = if (hasUrl(c.v) && hasUrl(c.a)) 1 else 0
                 val urlCount = (if (hasUrl(c.v)) 1 else 0) + (if (hasUrl(c.a)) 1 else 0)
-                val score = urlBoth * 100000 + urlCount * 10000 + (3 - c.level) * 1000 + health(c.v) + audioHealth(c.a)
+                val score = urlBoth * 100000 + urlCount * 10000 + (5 - c.level) * 3000 + health(c.v) + audioHealth(c.a)
                 c to score
             }
-            .maxByOrNull { it.second }
-            ?.first
-
-        return best?.let { Pair(it.v, it.a) }
+            .sortedByDescending { it.second }
+            .take(limit)
+            .map { Pair(it.first.v, it.first.a) }
     }
 }

@@ -24,6 +24,19 @@ object RivuletClient {
 
     private const val TAG = "RivuletClient"
 
+    /** Trackers públicos comuns — ajudam o DHT a achar peers (a TV tem DHT lento). */
+    val DEFAULT_TRACKERS = listOf(
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://tracker.openbittorrent.com:6969/announce",
+        "udp://exodus.desync.com:6969/announce",
+        "http://tracker.opentrackr.org:1337/announce",
+        "udp://tracker.moeking.me:6969/announce",
+        "https://tracker.tamersunion.org:443/announce",
+        "udp://tracker.internetwarriors.net:1337/announce",
+    )
+
     /** URL local do arquivo do torrent (o GET dispara o streaming). */
     fun streamUrl(infoHash: String, fileIdx: Int?): String {
         val ih = infoHash.lowercase()
@@ -31,15 +44,17 @@ object RivuletClient {
         return "${RivuletEngine.baseUrl}/$ih/$idx"
     }
 
-    /** URL local com trackers explícitos (do behaviorHints.sources). */
+    /** URL local com trackers explícitos (padrão + behaviorHints.sources). */
     fun streamUrlWithTrackers(infoHash: String, fileIdx: Int?, sources: List<String>?): String {
         val base = streamUrl(infoHash, fileIdx)
-        if (sources.isNullOrEmpty()) return base
-        // stremio-core espera "tracker:<url>" / "dht:<infohash>" — o rivulet
-        // faz strip do prefixo "tracker:" e usa como announce URL.
-        val tr = sources
+        // Sempre anexa os trackers públicos padrão (a TV precisa deles p/ achar
+        // peers rápido — o DHT sozinho é lento). Se o addon forneceu sources
+        // ("tracker:<url>"), adiciona também (o rivulet faz strip do prefixo).
+        val addonTrackers = sources.orEmpty()
             .filter { it.startsWith("tracker:", true) }
-            .joinToString("&tr=") { it.removePrefix("tracker:") }
+            .map { it.removePrefix("tracker:") }
+        val all = (DEFAULT_TRACKERS + addonTrackers).distinct()
+        val tr = all.joinToString("&tr=") { android.net.Uri.encode(it) }
         return if (tr.isEmpty()) base else "$base?tr=$tr"
     }
 
@@ -55,8 +70,8 @@ object RivuletClient {
         val url = streamUrlWithTrackers(infoHash, fileIdx, sources)
         return try {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 60_000
-                readTimeout = 60_000
+                connectTimeout = 12_000
+                readTimeout = 12_000
                 // Range mínima: pede 1 byte (suficiente para disparar
                 // EnsureEngine + metadata + abrir o reader).
                 setRequestProperty("Range", "bytes=0-0")
@@ -79,11 +94,12 @@ object RivuletClient {
      * (dispara o GET) e depois consulta stats até ter files, ou até o tempo
      * acabar.
      */
-    fun waitReady(infoHash: String, fileIdx: Int?, sources: List<String>?, timeoutMs: Long = 60_000): Boolean {
+    fun waitReady(infoHash: String, fileIdx: Int?, sources: List<String>?, timeoutMs: Long = 25_000): Boolean {
         val ih = infoHash.lowercase()
         val deadline = System.currentTimeMillis() + timeoutMs
 
-        // Dispara o torrent (pode demorar 10-60s para metadata via DHT).
+        // Dispara o torrent (metadata via DHT/trackers; prime tem timeout curto
+        // p/ o fallback avançar rápido quando não há peers).
         if (!prime(ih, fileIdx, sources)) {
             Log.w(TAG, "prime falhou — torrent não respondeu (sem peers?)")
         }
