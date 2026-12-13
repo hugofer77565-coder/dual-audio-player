@@ -110,17 +110,41 @@
             android:orientation="horizontal">
 
             <Button
+                android:id="@+id/seek_back"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="⏪ 10s"
+                android:enabled="false" />
+
+            <Button
+                android:id="@+id/pause_btn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="⏸ Pausar"
+                android:enabled="false" />
+
+            <Button
+                android:id="@+id/seek_fwd"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="10s ⏩"
+                android:enabled="false" />
+
+            <Button
                 android:id="@+id/delay_minus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="⏪ −0,5s"
+                android:layout_marginStart="16dp"
+                android:text="⚠ −0,5s"
                 android:enabled="false" />
 
             <Button
                 android:id="@+id/delay_plus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="+0,5s ⏩"
+                android:text="+0,5s ⚠"
                 android:enabled="false" />
 
             <TextView
@@ -140,12 +164,20 @@
                 android:layout_marginStart="16dp"
                 android:text="🎵 Faixas"
                 android:enabled="false" />
+
+            <Button
+                android:id="@+id/fullscreen_btn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:text="⛶ Tela cheia"
+                android:enabled="false" />
         </LinearLayout>
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="←/→ ajusta delay A/V (controle TV) | Voltar sai"
+            android:text="↓ mostra menu | ←/→ = voltar/avançar 10s | nos botões: ←/→ navega, OK ativa | ⛶ esconde menu"
             android:textColor="#AAAAAA"
             android:textSize="12sp" />
     </LinearLayout>

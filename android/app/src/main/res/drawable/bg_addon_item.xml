@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Item de lista (addon) com destaque de foco para a TV -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="12dp" />
+            <solid android:color="#33222222" />
+            <stroke
+                android:width="3dp"
+                android:color="#FFFF8A00" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="12dp" />
+            <solid android:color="#221E1E2E" />
+            <stroke android:width="1dp" android:color="#33444444" />
+        </shape>
+    </item>
+</selector>

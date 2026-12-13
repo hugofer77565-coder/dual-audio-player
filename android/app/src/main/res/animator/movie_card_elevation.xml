@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Elevação do card: sobe quando focado (efeito de iluminação 3D) -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <objectAnimator
+            android:duration="150"
+            android:propertyName="translationZ"
+            android:valueTo="16dp" />
+    </item>
+    <item android:state_pressed="true">
+        <objectAnimator
+            android:duration="150"
+            android:propertyName="translationZ"
+            android:valueTo="12dp" />
+    </item>
+    <item>
+        <objectAnimator
+            android:duration="150"
+            android:propertyName="translationZ"
+            android:valueTo="0dp" />
+    </item>
+</selector>

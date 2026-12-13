@@ -51,6 +51,11 @@ class DetailActivity : AppCompatActivity() {
     private lateinit var metaName: TextView
     private lateinit var metaYear: TextView
     private lateinit var watchBtn: Button
+    private lateinit var seekBack: Button
+    private lateinit var seekFwd: Button
+    private lateinit var pauseBtn: Button
+    private lateinit var fullscreenBtn: Button
+    private lateinit var controlsPanel: LinearLayout
 
     private var player: MpvPlayerView? = null
     private var currentPair: DualPair? = null
@@ -60,6 +65,9 @@ class DetailActivity : AppCompatActivity() {
     private var trackFocusIndex = 0
     private var tracksVisible = false
     private var streamsLoaded = false
+    private var menusVisiveis = true        // controles visíveis
+    private var emModoMenu = false          // foco nos botões do menu
+    private var fullscreenAtivo = false
 
     private var imdbId = "tt1375666"
     private var type = "movie"
@@ -72,6 +80,16 @@ class DetailActivity : AppCompatActivity() {
         type = intent.getStringExtra("type") ?: "movie"
 
         surface = findViewById(R.id.player_surface)
+        surface.isFocusable = true
+        surface.isFocusableInTouchMode = false
+        // Fullscreen verdadeiro: esconde status bar e navigation bar
+        window.decorView.systemUiVisibility =
+            (android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
         statusText = findViewById(R.id.status_text)
         videoText = findViewById(R.id.video_text)
         audioText = findViewById(R.id.audio_text)
@@ -88,11 +106,20 @@ class DetailActivity : AppCompatActivity() {
         metaName = findViewById(R.id.meta_name)
         metaYear = findViewById(R.id.meta_year)
         watchBtn = findViewById(R.id.watch_btn)
+        seekBack = findViewById(R.id.seek_back)
+        seekFwd = findViewById(R.id.seek_fwd)
+        pauseBtn = findViewById(R.id.pause_btn)
+        fullscreenBtn = findViewById(R.id.fullscreen_btn)
+        controlsPanel = findViewById(R.id.controls)
 
         playBtn.setOnClickListener { startPlayback() }
+        seekBack.setOnClickListener { player?.seek(-10.0); statusText.text = "⏪ Voltando 10s" }
+        seekFwd.setOnClickListener { player?.seek(10.0); statusText.text = "10s ⏩ Avançando" }
+        pauseBtn.setOnClickListener { togglePause() }
         delayMinus.setOnClickListener { adjustDelay(-0.5) }
         delayPlus.setOnClickListener { adjustDelay(0.5) }
         tracksBtn.setOnClickListener { showAudioTracks() }
+        fullscreenBtn.setOnClickListener { toggleFullscreen() }
         watchBtn.setOnClickListener { loadAndPlay() }
 
         surface.holder.addCallback(object : SurfaceHolder.Callback {
@@ -151,7 +178,8 @@ class DetailActivity : AppCompatActivity() {
     }
 
     private fun controlsVisible(show: Boolean) {
-        findViewById<LinearLayout>(R.id.controls).visibility = if (show) View.VISIBLE else View.GONE
+        controlsPanel.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) menusVisiveis = true else menusVisiveis = false
     }
 
     /** Busca os streams nos addons instalados e monta os pares. */
@@ -265,6 +293,21 @@ class DetailActivity : AppCompatActivity() {
         delayMinus.isEnabled = true
         delayPlus.isEnabled = true
         tracksBtn.isEnabled = true
+        seekBack.isEnabled = true
+        seekFwd.isEnabled = true
+        pauseBtn.isEnabled = true
+        fullscreenBtn.isEnabled = true
+        controlsVisible(true)
+    }
+
+    /** Alterna play/pause e atualiza o botão. */
+    private fun togglePause() {
+        val p = player ?: return
+        p.togglePause()
+        p.isPaused { paused ->
+            pauseBtn.text = if (paused) "▶ Retomar" else "⏸ Pausar"
+            statusText.text = if (paused) "Pausado" else "Reproduzindo"
+        }
     }
 
     private fun stopPlayback() {
@@ -276,6 +319,7 @@ class DetailActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
 
+        // Sobreposição de faixas: navegação própria
         if (tracksVisible) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> { moveTrackFocus(-1); return true }
@@ -291,12 +335,133 @@ class DetailActivity : AppCompatActivity() {
         }
 
         if (player != null) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> { adjustDelay(-0.05); return true }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> { adjustDelay(0.05); return true }
+            when {
+                // ENTER/OK ativa o botão focado (janela de menu/fullscreen)
+                !emModoMenu && !menusVisiveis &&
+                    (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) -> {
+                    showMenu(); return true
+                }
+                // Seta para baixo: mostra o menu e entra no modo botões
+                !emModoMenu && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    showMenu(); focusFirstControl(); return true
+                }
+                // No modo menu: navega entre os botões, OK ativa, UP sai
+                emModoMenu -> {
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_UP -> { leaveMenu(); return true }
+                        KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> { leaveMenu(); return true }
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            // deixa o sistema navegar o foco para baixo
+                            return super.dispatchKeyEvent(event)
+                        }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> return controlLeft()
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> return controlRight()
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
+                            return super.dispatchKeyEvent(event) // ativa botão focado
+                        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePause(); return true }
+                        else -> return super.dispatchKeyEvent(event)
+                    }
+                }
+                // Fora do menu: setas = seek, play/pause = pausa
+                else -> {
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> { player?.seek(-10.0); resetMenuTimer(); statusText.text = "⏪ Voltando 10s"; return true }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> { player?.seek(10.0); resetMenuTimer(); statusText.text = "10s ⏩ Avançando"; return true }
+                        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { togglePause(); resetMenuTimer(); return true }
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                            // Sem botão focado: alterna o menu
+                            if (menusVisiveis) hideMenu() else showMenu()
+                            return true
+                        }
+                        KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                            if (menusVisiveis) { hideMenu(); return true }
+                            return super.dispatchKeyEvent(event) // sai do player
+                        }
+                        else -> return super.dispatchKeyEvent(event)
+                    }
+                }
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    // ---- Menu do player / fullscreen -------------------------------
+
+    /** Lista de botões do menu, em ordem de navegação esquerda→direita. */
+    private val controlButtons: List<Button>
+        get() = listOf(seekBack, pauseBtn, seekFwd, delayMinus, delayPlus, tracksBtn, fullscreenBtn)
+
+    private var menuTimer: Runnable? = null
+
+    /** Mostra o menu de controles (sem auto-foco). */
+    private fun showMenu() {
+        menusVisiveis = true
+        controlsPanel.visibility = View.VISIBLE
+        resetMenuTimer()
+    }
+
+    /** Esconde o menu (fullscreen). */
+    private fun hideMenu() {
+        menusVisiveis = false
+        emModoMenu = false
+        controlsPanel.visibility = View.GONE
+        controlsPanel.clearFocus()
+        menuTimer?.let { controlsPanel.removeCallbacks(it) }
+        menuTimer = null
+        surface.requestFocus()
+    }
+
+    /** Esconde o menu com auto-timer (fullscreen automático). */
+    private fun resetMenuTimer() {
+        menuTimer?.let { controlsPanel.removeCallbacks(it) }
+        menuTimer = Runnable { hideMenu() }
+        controlsPanel.postDelayed(menuTimer, 5_000)
+    }
+
+    /** Alterna fullscreen (esconde/mostra o menu). */
+    private fun toggleFullscreen() {
+        fullscreenAtivo = !fullscreenAtivo
+        if (fullscreenAtivo) {
+            hideMenu()
+            statusText.text = "⛶ Tela cheia — aperte ↓ ou OK para o menu"
+        } else {
+            showMenu()
+            statusText.text = "Menu visível"
+        }
+    }
+
+    /** Foca o primeiro botão do menu e entra no modo navegação. */
+    private fun focusFirstControl() {
+        emModoMenu = true
+        resetMenuTimer()
+        val first = controlButtons.firstOrNull()
+        first?.requestFocus()
+    }
+
+    /** Move o foco dentro do menu (esquerda/direita). */
+    private fun moveControlFocus(delta: Int) {
+        resetMenuTimer()
+        val current = controlButtons.indexOfFirst { it.hasFocus() }
+        val next = if (current < 0) 0 else (current + delta + controlButtons.size) % controlButtons.size
+        controlButtons[next]?.requestFocus()
+    }
+
+    /** Seta esquerda no modo menu. */
+    private fun controlLeft(): Boolean {
+        moveControlFocus(-1); return true
+    }
+
+    /** Seta direita no modo menu. */
+    private fun controlRight(): Boolean {
+        moveControlFocus(1); return true
+    }
+
+    /** Sai do modo menu (volta ao modo seek/play). */
+    private fun leaveMenu() {
+        emModoMenu = false
+        controlsPanel.clearFocus()
+        surface.requestFocus()
+        resetMenuTimer()
     }
 
     private fun showAudioTracks() {

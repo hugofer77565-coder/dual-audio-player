@@ -12,6 +12,8 @@
         android:layout_height="280dp"
         cardview:cardCornerRadius="10dp"
         cardview:cardElevation="4dp"
+        android:foreground="@drawable/bg_movie_focus"
+        android:stateListAnimator="@animator/movie_card_elevation"
         android:focusable="true"
         android:clickable="true"
         cardview:cardBackgroundColor="@color/bg_card">

@@ -204,6 +204,33 @@ class MpvPlayerView(private val context: Context, private val surface: SurfaceVi
         }
     }
 
+    /** Avança/retrocede o vídeo (seek relativo). Ex: +10 ou -10 segundos. */
+    fun seek(seconds: Double) {
+        mpvHandler.post {
+            runCatching { player?.command("seek", seconds.toString(), "relative") }
+                .onFailure { Log.e(tag, "seek falhou: ${it.message}") }
+        }
+    }
+
+    /** Alterna play/pause. */
+    fun togglePause() {
+        mpvHandler.post {
+            val p = player ?: return@post
+            val paused = runCatching { p.getFlag("pause") }.getOrNull() ?: true
+            runCatching { p.setProperty("pause", !paused) }
+                .onFailure { Log.e(tag, "toggle pause falhou: ${it.message}") }
+        }
+    }
+
+    /** Pausa de verdade (feedback visual). */
+    fun isPaused(callback: (Boolean) -> Unit) {
+        mpvHandler.post {
+            val p = player
+            val paused = runCatching { p?.getFlag("pause") }.getOrNull()
+            mainHandler.post { callback(paused ?: true) }
+        }
+    }
+
     fun destroy() {
         mpvHandler.post {
             runCatching { player?.close() }
