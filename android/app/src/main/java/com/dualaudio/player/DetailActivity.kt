@@ -1,0 +1,387 @@
+package com.dualaudio.player
+
+import android.os.Bundle
+import android.util.Log
+import android.view.KeyEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import com.bumptech.glide.Glide
+import com.dualaudio.player.rivulet.RivuletClient
+import com.dualaudio.player.rivulet.RivuletEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * DetailActivity — detalhe do filme/série + player dual-áudio.
+ *
+ * Recebe via intent: imdbId (ex: tt1375666) e type (movie|series).
+ * Mostra a meta (pôster, nome, ano) e o fluxo de tocar (par 4K + PT-BR)
+ * com fallback automático, seleção de faixas e delay A/V.
+ */
+class DetailActivity : AppCompatActivity() {
+
+    private val client = AddonClient()
+    private val catalogClient = CatalogClient()
+    private val scope = CoroutineScope(Dispatchers.Main)
+    private val tag = "DualAudio"
+
+    private lateinit var surface: SurfaceView
+    private lateinit var statusText: TextView
+    private lateinit var videoText: TextView
+    private lateinit var audioText: TextView
+    private lateinit var playBtn: Button
+    private lateinit var delayMinus: Button
+    private lateinit var delayPlus: Button
+    private lateinit var delayText: TextView
+    private lateinit var tracksBtn: Button
+    private lateinit var tracksOverlay: LinearLayout
+    private lateinit var tracksList: LinearLayout
+    private lateinit var tracksTitle: TextView
+    private lateinit var metaHeader: LinearLayout
+    private lateinit var metaPoster: ImageView
+    private lateinit var metaName: TextView
+    private lateinit var metaYear: TextView
+    private lateinit var watchBtn: Button
+
+    private var player: MpvPlayerView? = null
+    private var currentPair: DualPair? = null
+    private var candidatePairs: List<DualPair> = emptyList()
+    private var currentDelay = 0.0
+    private var audioTracks = listOf<AudioTrackInfo>()
+    private var trackFocusIndex = 0
+    private var tracksVisible = false
+    private var streamsLoaded = false
+
+    private var imdbId = "tt1375666"
+    private var type = "movie"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_detail)
+
+        imdbId = intent.getStringExtra("id") ?: "tt1375666"
+        type = intent.getStringExtra("type") ?: "movie"
+
+        surface = findViewById(R.id.player_surface)
+        statusText = findViewById(R.id.status_text)
+        videoText = findViewById(R.id.video_text)
+        audioText = findViewById(R.id.audio_text)
+        playBtn = findViewById(R.id.play_btn)
+        delayMinus = findViewById(R.id.delay_minus)
+        delayPlus = findViewById(R.id.delay_plus)
+        delayText = findViewById(R.id.delay_text)
+        tracksBtn = findViewById(R.id.tracks_btn)
+        tracksOverlay = findViewById(R.id.audio_tracks_overlay)
+        tracksList = findViewById(R.id.tracks_list)
+        tracksTitle = findViewById(R.id.tracks_title)
+        metaHeader = findViewById(R.id.meta_header)
+        metaPoster = findViewById(R.id.meta_poster)
+        metaName = findViewById(R.id.meta_name)
+        metaYear = findViewById(R.id.meta_year)
+        watchBtn = findViewById(R.id.watch_btn)
+
+        playBtn.setOnClickListener { startPlayback() }
+        delayMinus.setOnClickListener { adjustDelay(-0.5) }
+        delayPlus.setOnClickListener { adjustDelay(0.5) }
+        tracksBtn.setOnClickListener { showAudioTracks() }
+        watchBtn.setOnClickListener { loadAndPlay() }
+
+        surface.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {}
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {}
+            override fun surfaceDestroyed(holder: SurfaceHolder) { stopPlayback() }
+        })
+
+        loadMeta()
+    }
+
+    private fun loadMeta() {
+        scope.launch {
+            val meta = withContext(Dispatchers.IO) { catalogClient.meta(this@DetailActivity, type, imdbId) }
+            if (meta != null) {
+                metaHeader.visibility = View.VISIBLE
+                metaName.text = meta.name
+                metaYear.text = meta.year ?: ""
+                if (meta.poster != null) {
+                    Glide.with(metaPoster).load(meta.poster).fitCenter().into(metaPoster)
+                }
+                Log.i(tag, "meta carregado: ${meta.name} (${meta.year}) — id=$imdbId")
+                // Foco inicial no botão ▶ (controle da TV)
+                watchBtn.requestFocus()
+            } else {
+                Log.w(tag, "meta não encontrado para $imdbId")
+                statusText.text = "Meta não encontrada — tocar mesmo assim?"
+                controlsVisible(true)
+            }
+        }
+    }
+
+    /** Carrega os streams dos addons instalados e mostra o par sugerido. */
+    private fun loadAndPlay() {
+        watchBtn.isEnabled = false
+        metaHeader.visibility = View.GONE
+        statusText.text = "Buscando streams nos addons..."
+        controlsVisible(true)
+        scope.launch {
+            val pairs = withContext(Dispatchers.IO) { findBestPairs() }
+            if (pairs.isEmpty()) {
+                statusText.text = "Nenhum par encontrado. Confira os addons."
+                watchBtn.isEnabled = true
+                return@launch
+            }
+            streamsLoaded = true
+            candidatePairs = pairs
+            currentPair = pairs.first()
+            val pair = pairs.first()
+            val delivery = if (pair.playable) "url" else "torrent (infoHash)"
+            statusText.text = "Par sugerido — entrega: $delivery (${pairs.size} opções)"
+            videoText.text = "VÍDEO: ${pair.video.stream.title.take(90)}"
+            audioText.text = "ÁUDIO: ${pair.audio.stream.title.take(90)}"
+            playBtn.isEnabled = true
+        }
+    }
+
+    private fun controlsVisible(show: Boolean) {
+        findViewById<LinearLayout>(R.id.controls).visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    /** Busca os streams nos addons instalados e monta os pares. */
+    private suspend fun findBestPairs(): List<DualPair> {
+        val addons = AddonManager.getInstalled(this)
+        val all = mutableListOf<StreamClassified>()
+        for (addon in addons) {
+            try {
+                val streams = client.fetchStreams(addon, type, imdbId)
+                if (streams.isNotEmpty()) Log.i(tag, "addon OK: $addon → ${streams.size} streams")
+                all += streams
+            } catch (e: Exception) {
+                Log.w(tag, "addon falhou: $addon — ${e.message}")
+            }
+        }
+        if (all.isEmpty()) return emptyList()
+        Log.i(tag, "total coletado: ${all.size}")
+        val seen = HashSet<String>()
+        val unique = all.filter {
+            val key = it.stream.infoHash ?: it.stream.url ?: it.stream.title
+            seen.add(key)
+        }
+        val groups = unique.groupBy { it.group }
+        Log.i(tag, "grupos: ${groups.mapValues { it.value.size }}")
+        return client.bestPairs(groups, 8)
+    }
+
+    private fun startPlayback() {
+        if (candidatePairs.isEmpty()) return
+        playBtn.isEnabled = false
+        val needsTorrent = candidatePairs.any { it.video.stream.isTorrent || it.audio.stream.isTorrent }
+        if (needsTorrent && !RivuletEngine.isStarted) {
+            statusText.text = "Subindo motor de streaming (rivulet-engine)..."
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { RivuletEngine.start(applicationContext) }
+                if (!ok) {
+                    runOnUiThread {
+                        statusText.text = "Falha ao iniciar o motor de streaming."
+                        playBtn.isEnabled = true
+                    }
+                    return@launch
+                }
+                tryNextPair(0)
+            }
+            return
+        }
+        tryNextPair(0)
+    }
+
+    private fun tryNextPair(index: Int) {
+        val pair = candidatePairs.getOrNull(index) ?: run {
+            runOnUiThread {
+                statusText.text = "Nenhum par conectou (todos sem peers). Tente de novo."
+                playBtn.isEnabled = true
+            }
+            return
+        }
+        val video = pair.video.stream
+        val audio = pair.audio.stream
+        currentPair = pair
+
+        val vUrl = video.url ?: torrentUrl(video)
+        val aUrl = audio.url ?: torrentUrl(audio)
+        if (vUrl == null || aUrl == null) {
+            Log.w(tag, "par $index sem URL tocável — tentando próximo")
+            tryNextPair(index + 1)
+            return
+        }
+
+        runOnUiThread {
+            statusText.text = "Tentando par ${index + 1}/${candidatePairs.size} — conectando aos torrents..."
+            videoText.text = "VÍDEO: ${video.title.take(90)}"
+            audioText.text = "ÁUDIO: ${audio.title.take(90)}"
+        }
+
+        scope.launch {
+            val ready = withContext(Dispatchers.IO) {
+                val vOk = video.url != null || RivuletClient.waitReady(video.infoHash!!, video.fileIdx, sourcesOf(video), 30_000)
+                val aOk = audio.url != null || RivuletClient.waitReady(audio.infoHash!!, audio.fileIdx, sourcesOf(audio), 30_000)
+                vOk && aOk
+            }
+            if (!ready) {
+                Log.w(tag, "par $index não conectou (sem peers) — tentando próximo")
+                tryNextPair(index + 1)
+                return@launch
+            }
+            runOnUiThread {
+                statusText.text = "Tocando (vídeo + áudio de fontes diferentes)..."
+                playDirect(vUrl, aUrl)
+            }
+        }
+    }
+
+    private fun torrentUrl(s: Stream): String? {
+        val ih = s.infoHash ?: return null
+        return RivuletClient.streamUrlWithTrackers(ih, s.fileIdx, sourcesOf(s))
+    }
+
+    private fun sourcesOf(s: Stream): List<String>? =
+        s.behaviorHints?.optJSONArray("sources")
+            ?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }
+
+    private fun playDirect(videoUrl: String, audioUrl: String) {
+        if (player == null) {
+            player = MpvPlayerView(this, surface).also {
+                it.onEnded = { runOnUiThread { statusText.text = "Fim da reprodução" } }
+            }
+        }
+        statusText.text = "Tocando..."
+        player?.play(videoUrl, audioUrl, currentDelay)
+        delayMinus.isEnabled = true
+        delayPlus.isEnabled = true
+        tracksBtn.isEnabled = true
+    }
+
+    private fun stopPlayback() {
+        player?.destroy()
+        player = null
+        RivuletEngine.stop()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+
+        if (tracksVisible) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> { moveTrackFocus(-1); return true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { moveTrackFocus(1); return true }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    selectFocusedTrack(); return true
+                }
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                    closeTracksOverlay(); return true
+                }
+            }
+            return true
+        }
+
+        if (player != null) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> { adjustDelay(-0.05); return true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { adjustDelay(0.05); return true }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun showAudioTracks() {
+        val p = player ?: return
+        statusText.text = "Lendo faixas de áudio..."
+        p.fetchAudioTracks { tracks ->
+            audioTracks = tracks
+            if (tracks.isEmpty()) {
+                statusText.text = "Nenhuma faixa de áudio encontrada."
+                return@fetchAudioTracks
+            }
+            trackFocusIndex = tracks.indexOfFirst { it.selected }.coerceAtLeast(0)
+            renderTracks()
+            tracksVisible = true
+            tracksOverlay.visibility = View.VISIBLE
+            applyTrackFocus()
+        }
+    }
+
+    private fun renderTracks() {
+        tracksList.removeAllViews()
+        val ctx = this
+        audioTracks.forEach { t ->
+            val label = buildString {
+                if (t.external) append("📦 ") else append("🎬 ")
+                append(t.title.ifBlank { "Áudio ${t.id}" })
+                if (t.lang.isNotBlank()) append("  [${t.lang}]")
+            }
+            val btn = Button(ctx)
+            btn.text = label
+            btn.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            btn.setOnClickListener {
+                trackFocusIndex = audioTracks.indexOf(t).coerceAtLeast(0)
+                selectFocusedTrack()
+            }
+            tracksList.addView(btn)
+        }
+        tracksTitle.text = "🎵 ${audioTracks.size} faixa(s) — escolha a que tem o áudio (↑/↓ + OK)"
+    }
+
+    private fun applyTrackFocus() {
+        for (i in 0 until tracksList.childCount) {
+            val child = tracksList.getChildAt(i) as? Button ?: continue
+            child.isFocusable = true
+            child.setBackgroundColor(if (i == trackFocusIndex) 0xFFE94560.toInt() else 0x66000000)
+            child.setTextColor(if (i == trackFocusIndex) 0xFFFFFFFF.toInt() else 0xFFCCCCCC.toInt())
+        }
+        (tracksList.getChildAt(trackFocusIndex) as? Button)?.let {
+            it.requestFocus()
+            it.setBackgroundColor(0xFFE94560.toInt())
+            it.setTextColor(0xFFFFFFFF.toInt())
+        }
+    }
+
+    private fun moveTrackFocus(delta: Int) {
+        if (audioTracks.isEmpty()) return
+        trackFocusIndex = (trackFocusIndex + delta + audioTracks.size) % audioTracks.size
+        applyTrackFocus()
+    }
+
+    private fun selectFocusedTrack() {
+        val t = audioTracks.getOrNull(trackFocusIndex) ?: return
+        player?.selectAudioTrack(t.id)
+        statusText.text = "Áudio → ${t.title.ifBlank { "faixa ${t.id}" }}${if (t.lang.isNotBlank()) " [${t.lang}]" else ""}"
+        closeTracksOverlay()
+    }
+
+    private fun closeTracksOverlay() {
+        tracksVisible = false
+        tracksOverlay.visibility = View.GONE
+    }
+
+    private fun adjustDelay(delta: Double) {
+        currentDelay = (currentDelay + delta).let { kotlin.math.round(it * 20) / 20.0 }
+        player?.setAudioDelay(currentDelay)
+        val text = "Delay: %.1fs".format(currentDelay)
+        statusText.text = "Delay áudio: ${text}  (←/→ ou botões)"
+        delayText.text = text
+    }
+
+    override fun onDestroy() {
+        stopPlayback()
+        super.onDestroy()
+    }
+}

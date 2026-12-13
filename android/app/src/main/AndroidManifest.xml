@@ -20,6 +20,7 @@
         android:usesCleartextTraffic="true"
         android:supportsRtl="true">
 
+        <!-- Home: catálogo + busca -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -31,6 +32,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Detalhe do filme + player dual-áudio -->
+        <activity
+            android:name=".DetailActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/Theme.DualAudio" />
+
+        <!-- Gerenciamento de addons -->
+        <activity
+            android:name=".AddonsActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
     </application>
 
 </manifest>

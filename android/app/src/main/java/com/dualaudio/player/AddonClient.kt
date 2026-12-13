@@ -33,7 +33,7 @@ data class StreamClassified(
     val score: Int,
 )
 
-data class Pair(
+data class DualPair(
     val video: StreamClassified,
     val audio: StreamClassified,
 ) {
@@ -206,7 +206,7 @@ class AddonClient {
     /**
      * Escolhe o melhor par (porta do pair.js): prioriza url > health (seeders+size).
      */
-    fun bestPair(groups: Map<String, List<StreamClassified>>): Pair? =
+    fun bestPair(groups: Map<String, List<StreamClassified>>): DualPair? =
         bestPairs(groups, 1).firstOrNull()
 
     /**
@@ -214,7 +214,7 @@ class AddonClient {
      * Usado pelo fallback automático: se o primeiro par não conectar aos peers
      * (torrent morto), tenta o próximo.
      */
-    fun bestPairs(groups: Map<String, List<StreamClassified>>, limit: Int): List<Pair> {
+    fun bestPairs(groups: Map<String, List<StreamClassified>>, limit: Int): List<DualPair> {
         fun health(it: StreamClassified): Double {
             var s = it.score.toDouble()
             val seeds = it.stream.seeders ?: 0
@@ -285,6 +285,6 @@ class AddonClient {
             }
             .sortedByDescending { it.second }
             .take(limit)
-            .map { Pair(it.first.v, it.first.a) }
+            .map { DualPair(it.first.v, it.first.a) }
     }
 }
