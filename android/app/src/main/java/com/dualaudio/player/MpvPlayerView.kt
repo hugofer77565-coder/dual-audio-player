@@ -50,8 +50,11 @@ class MpvPlayerView(private val context: Context, private val surface: SurfaceVi
 
     var onEnded: (() -> Unit)? = null
 
+    /** Callback de progresso: (posSegundos, duracaoSegundos) — chamado ~1x/s. */
+    var onProgress: ((Double, Double?) -> Unit)? = null
+
     /** Cria o player e carrega o par (vídeo + áudio externo). */
-    fun play(videoUrl: String, audioUrl: String, audioDelaySeconds: Double) {
+    fun play(videoUrl: String, audioUrl: String, audioDelaySeconds: Double, headers: Map<String, String> = emptyMap()) {
         mpvHandler.post {
             runCatching { player?.close() }
             player = null
@@ -91,6 +94,11 @@ class MpvPlayerView(private val context: Context, private val surface: SurfaceVi
                 setOption("vo", "mediacodec_embed")
                 setOption("hwdec", "mediacodec")
                 setOption("ao", "audiotrack,opensles")
+                // Headers HTTP exigidos pelo servidor (ex: BestCine Maya/vimeos
+                // exige Referer/Origin). Estilo Stremio behaviorHints.proxyHeaders.
+                if (headers.isNotEmpty()) {
+                    setOption("http-header-fields", headers.entries.joinToString(", ") { "${it.key}: ${it.value}" })
+                }
             }
             player = p
 
@@ -124,13 +132,17 @@ class MpvPlayerView(private val context: Context, private val surface: SurfaceVi
                 if (player !== p) return
                 count++
                 val t = runCatching { p.getDouble("time-pos") }.getOrNull() ?: -1.0
+                val d = runCatching { p.getDouble("duration") }.getOrNull()?.takeIf { it > 0 }
                 val w = runCatching { p.getInt("video-params/w") }.getOrNull()
                 val h = runCatching { p.getInt("video-params/h") }.getOrNull()
                 val hw = runCatching { p.getString("hwdec-current") }.getOrNull() ?: "?"
                 val playing = runCatching { p.getFlag("pause") }.getOrNull()
                 if (count % 3 == 0 || t != lastT) {
-                    Log.i(tag, "PROG t=${"%.1f".format(t)}s ${w}x${h} hwdec=$hw pause=$playing")
+                    Log.i(tag, "PROG t=${"%.1f".format(t)}s d=${d?.let { "%.1f".format(it) } ?: "?"} ${w}x${h} hwdec=$hw pause=$playing")
                     lastT = t
+                }
+                if (t >= 0) {
+                    mainHandler.post { onProgress?.invoke(t, d) }
                 }
                 mpvHandler.postDelayed(this, 1000)
             }

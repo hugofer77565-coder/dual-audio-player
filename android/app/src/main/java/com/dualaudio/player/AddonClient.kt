@@ -20,9 +20,22 @@ data class Stream(
     val seeders: Int?,
     val sizeBytes: Long?,
     val behaviorHints: JSONObject?,
+    /** Trackers/sources do stream. BestCine põe `sources` no TOPO (não em behaviorHints). */
+    val sources: List<String>? = null,
+    /** Headers HTTP exigidos pelo servidor (ex: Referer/Origin do BestCine Maya/vimeos). */
+    val proxyHeaders: Map<String, String>? = null,
+    /** Bandeira de idioma do stream (ex: 🇧🇷 / 🇺🇸 / 🇵🇹) — estilo Stremio/BestCine. */
+    val flag: String? = null,
+    /** Fonte/servidor da mídia (ex: "Servidor Athena") — BestCine. */
+    val server: String? = null,
+    /** Resolução do `name` do addon (ex: "1080p", "4K HDR") — BestCine coloca aqui. */
+    val res: String? = null,
+    /** Título limpo para a UI (remove emojis/multilinha do BestCine). */
+    val displayTitle: String = "",
 ) {
     val isUrl: Boolean get() = url != null
     val isTorrent: Boolean get() = infoHash != null
+    val shownTitle: String get() = displayTitle.ifBlank { title }
 }
 
 data class StreamClassified(
@@ -115,10 +128,134 @@ class AddonClient {
 
     private fun isPlaceholder(s: JSONObject): Boolean = PLACEHOLDER_RE.containsMatchIn(streamTitle(s))
 
+    /**
+     * Extrai a bandeira de idioma de um stream. O BestCine marca no título
+     * ("🇧🇷 Dublado", "🔀 Dual (🇧🇷 PT-BR)", "🇺🇸 Legendado [L]", "🇵🇹 Portugal PT")
+     * e também no behaviorHints.filename. Prioridade:
+     *   1. comportamento de áudio PT-BR explícito (🇧🇷 / "Dublado" / "PT-BR")
+     *   2. flag explícita no título (🇺🇸 🇵🇹 🇪🇸 ...)
+     *   3. bandeira derivada do filename (ex: "DUBLADO", "PT-BR", "MULTi")
+     */
+    private fun extractFlag(titleLines: List<String>, filename: String): String {
+        // Flags nacionais explícitas no título (ordem de prioridade: BR primeiro)
+        val flagPriority = listOf(
+            "🇧🇷" to "🇧🇷 PT-BR",
+            "🇺🇸" to "🇺🇸 EN",
+            "🇵🇹" to "🇵🇹 PT",
+            "🇪🇸" to "🇪🇸 ES",
+            "🇬🇧" to "🇬🇧 EN",
+            "🇫🇷" to "🇫🇷 FR",
+            "🇩🇪" to "🇩🇪 DE",
+            "🇮🇹" to "🇮🇹 IT",
+        )
+        for ((f, label) in flagPriority) {
+            for (line in titleLines) {
+                if (line.contains(f)) return label
+            }
+        }
+        // Palavras-chave de áudio no título (sem flag explícita)
+        val joined = titleLines.joinToString(" ")
+        if (Regex("dublado|portugues|português|pt[\\s._-]?br|dual[\\s._-]*audio|áudio\\s*dual", RegexOption.IGNORE_CASE)
+                .containsMatchIn(joined)) return "🇧🇷 PT-BR"
+        if (Regex("legendado|legenda", RegexOption.IGNORE_CASE).containsMatchIn(joined)) return "🇺🇸 EN [Leg]"
+        // filename: procura PT-BR/dublado também
+        if (Regex("dublado|portugues|português|pt[\\s._-]?br|nacional", RegexOption.IGNORE_CASE)
+                .containsMatchIn(filename)) return "🇧🇷 PT-BR"
+        return ""
+    }
+
+    /** Extrai o nome do servidor/fonte ("Servidor Athena", "Servidor Luna P2P"). */
+    private fun extractServer(titleLines: List<String>): String? =
+        titleLines.firstOrNull { it.contains("Servidor", true) }?.trim()
+
+    /** Extrai o tamanho em bytes: comportamento > _sizeBytes/_videoSize > 💾 do title. */
+    private fun extractSize(s: JSONObject, title: String): Long? {
+        val bh = s.optJSONObject("behaviorHints")
+        val bhSize = bh?.optLong("videoSize")?.takeIf { it > 0 }
+            ?: bh?.optLong("size")?.takeIf { it > 0 }
+        if (bhSize != null) return bhSize
+        for (key in listOf("_sizeBytes", "_videoSize", "sizeBytes")) {
+            val v = s.optLong(key)
+            if (v > 0) return v
+        }
+        return SIZE_RE.find(title)?.let {
+            val v = it.groupValues[1].toDoubleOrNull() ?: 0.0
+            when (it.groupValues[2].uppercase()) {
+                "GB" -> (v * 1e9).toLong()
+                "MB" -> (v * 1e6).toLong()
+                else -> (v * 1e3).toLong()
+            }
+        }
+    }
+
+    /** Título limpo para a UI (remove emojis/multilinha/servidor do BestCine). */
+    private fun cleanTitle(raw: String): String {
+        val parts = raw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+        val first = parts.firstOrNull() ?: return raw
+        // Remove emojis do início ("🎬 A Origem" → "A Origem")
+        return first.replace(Regex("^[\\p{So}\\p{Sk}]+\\s*"), "")
+            .ifBlank { first }
+    }
+
+    /** Extrai os trackers/sources do stream (topo OU behaviorHints). */
+    private fun extractSources(s: JSONObject, bh: JSONObject?): List<String>? {
+        val top = s.optJSONArray("sources")
+            ?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }
+        if (top != null && top.isNotEmpty()) return top
+        return bh?.optJSONArray("sources")
+            ?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Extrai proxyHeaders.request (headers HTTP exigidos pelo servidor). */
+    private fun extractProxyHeaders(bh: JSONObject?): Map<String, String>? {
+        val req = bh?.optJSONObject("proxyHeaders")?.optJSONObject("request") ?: return null
+        if (req.length() == 0) return null
+        val out = LinkedHashMap<String, String>()
+        for (k in req.keys()) {
+            val v = req.optString(k)
+            if (v.isNotBlank()) out[k] = v
+        }
+        return out.takeIf { it.isNotEmpty() }
+    }
+
+    /** Extrai a resolução do `name` do addon. O BestCine usa "BestCine\n1080p",
+     * "BestCine\n4K HDR", "BestCine\n720p". Retorna "1080p"/"4K HDR"/"720p" ou null. */
+    private fun extractRes(s: JSONObject): String? {
+        val name = s.optString("name").takeIf { it.isNotBlank() } ?: return null
+        val m = Regex("(?i)(4k[\\s._-]?hdr|2160p|1080p|720p|480p|4k|uhd)").find(name)
+        val raw = m?.value?.trim() ?: return null
+        return when {
+            raw.contains("4k", true) -> "4K HDR"
+            raw.contains("2160p", true) -> "4K"
+            raw.contains("1080p", true) -> "1080p"
+            raw.contains("720p", true) -> "720p"
+            raw.contains("480p", true) -> "480p"
+            else -> raw.uppercase()
+        }
+    }
+
     fun classify(s: JSONObject): StreamClassified {
         val title = streamTitle(s)
-        val pt = matchPt(title)
-        val is4k = isReal4k(title)
+        // IMPORTANTE: para o BestCine, o `title` original do JSON contém a bandeira
+        // e o servidor ("🎬 A Origem | 🌀 Filme | ⚡ Servidor Kratos P2P | 🇺🇸 Legendado [L]").
+        // O `streamTitle()` prioriza behaviorHints.filename (release name), então
+        // extraímos flag/server do `title` cru do addon.
+        val rawTitle = s.optString("title").takeIf { it.isNotBlank() } ?: title
+        val titleLines = rawTitle.split("\n").map { it.trim() }
+        val filename = s.optJSONObject("behaviorHints")?.optString("filename") ?: ""
+        // displayTitle: para o BestCine, o `title` cru tem cara de addon
+        // ("🎬 A Origem | ⚡ Servidor X | 🇧🇷 Dublado") — é isso que o usuário
+        // reconhece como "do BestCine". O filename (release name internacional)
+        // vai para a meta como detalhe de qualidade/codec.
+        val clean = cleanTitle(rawTitle)
+        val flag = extractFlag(titleLines, filename)
+        val server = extractServer(titleLines)
+        val res = extractRes(s)
+        // Bandeira de áudio do addon tem prioridade sobre a heurística de PT-BR
+        val flagPt = flag.contains("PT-BR") || flag.contains("🇧🇷")
+        val pt = if (flagPt) true else matchPt(title)
+        val is4k = isReal4k(title) || (res?.contains("4K", true) == true)
         val isHd = RES_HD_RE.containsMatchIn(title)
 
         val group = when {
@@ -149,15 +286,14 @@ class AddonClient {
                 infoHash = s.optString("infoHash").takeIf { it.isNotBlank() },
                 fileIdx = if (s.has("fileIdx")) s.optInt("fileIdx") else null,
                 seeders = SEEDERS_RE.find(s.optString("title"))?.groupValues?.get(1)?.toIntOrNull(),
-                sizeBytes = SIZE_RE.find(s.optString("title"))?.let {
-                    val v = it.groupValues[1].toDoubleOrNull() ?: 0.0
-                    when (it.groupValues[2].uppercase()) {
-                        "GB" -> (v * 1e9).toLong()
-                        "MB" -> (v * 1e6).toLong()
-                        else -> (v * 1e3).toLong()
-                    }
-                },
+                sizeBytes = extractSize(s, s.optString("title")),
                 behaviorHints = bh,
+                sources = extractSources(s, bh),
+                proxyHeaders = extractProxyHeaders(bh),
+                flag = flag,
+                server = server,
+                res = res,
+                displayTitle = clean,
             ),
             group = group,
             pt = pt,
@@ -297,11 +433,15 @@ class AddonClient {
      */
     fun orderStremio(streams: List<StreamClassified>): List<StreamClassified> {
         return streams.sortedWith(compareByDescending<StreamClassified> {
-            // nível de resolução
+            // nível de resolução: usa o `res` do addon (BestCine) OU o filename
             val t = it.stream.title
+            val r = it.stream.res
             when {
+                r?.contains("4K", true) == true -> 3000
                 Regex("(?:2160p|4k|uhd)", RegexOption.IGNORE_CASE).containsMatchIn(t) -> 3000
+                r?.contains("1080p", true) == true -> 2000
                 Regex("1080p", RegexOption.IGNORE_CASE).containsMatchIn(t) -> 2000
+                r?.contains("720p", true) == true -> 1000
                 Regex("720p", RegexOption.IGNORE_CASE).containsMatchIn(t) -> 1000
                 else -> 0
             } + it.score
@@ -312,10 +452,15 @@ class AddonClient {
         })
     }
 
-    /** Descrição amigável de um stream (qualidade + codec + seeders + tamanho). */
+    /** Descrição amigável de um stream (resolução + codec + seeders + tamanho). */
     fun describe(s: StreamClassified): String {
         val title = s.stream.title
+        val filename = s.stream.behaviorHints?.optString("filename").orEmpty()
+        // Prioriza a resolução do `name` do addon (ex: "4K HDR"/"1080p" do BestCine)
+        // porque é mais fiel ao que o addon anunciou do que o filename do release.
+        val res = s.stream.res
         val badge = when {
+            !res.isNullOrBlank() -> "$res "
             s.is4k -> "4K "
             Regex("1080p", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "1080p "
             Regex("720p", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "720p "
@@ -329,7 +474,9 @@ class AddonClient {
         }
         val seeds = s.stream.seeders?.let { "👤$it " } ?: ""
         val size = s.stream.sizeBytes?.let { formatSize(it) } ?: ""
-        return "$badge$codec$seeds$size".trim()
+        val flag = s.stream.flag?.let { "$it " } ?: ""
+        val server = s.stream.server?.let { "$it " } ?: ""
+        return "$flag$server$badge$codec$seeds$size".trim()
     }
 
     private fun formatSize(bytes: Long): String {

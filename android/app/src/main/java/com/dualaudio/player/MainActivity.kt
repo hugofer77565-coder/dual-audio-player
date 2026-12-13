@@ -34,6 +34,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var catalogRc: RecyclerView
     private lateinit var homeStatus: TextView
 
+    private lateinit var navHome: TextView
+    private lateinit var navDiscover: TextView
+
     private lateinit var adapter: CatalogRowAdapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,13 +48,17 @@ class MainActivity : AppCompatActivity() {
         addonsBtn = findViewById(R.id.addons_btn)
         catalogRc = findViewById(R.id.catalog_rc)
         homeStatus = findViewById(R.id.home_status)
+        navHome = findViewById(R.id.nav_home)
+        navDiscover = findViewById(R.id.nav_discover)
 
-        adapter = CatalogRowAdapter(onMovieClick = ::onMovieClick)
+        adapter = CatalogRowAdapter(onMovieClick = ::onItemClick)
         catalogRc.layoutManager = LinearLayoutManager(this)
         catalogRc.adapter = adapter
 
         searchBtn.setOnClickListener { performSearch() }
         addonsBtn.setOnClickListener { openAddons() }
+        navHome.setOnClickListener { showHome() }
+        navDiscover.setOnClickListener { openDiscover() }
         searchInput.setOnEditorActionListener { _, _, _ -> performSearch(); true }
         searchInput.setOnKeyListener { v, keyCode, event ->
             if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
@@ -97,12 +104,32 @@ class MainActivity : AppCompatActivity() {
         catalogRc.postDelayed({ tryFocus() }, 200)
     }
 
-    private fun onMovieClick(meta: MetaItem) {
-        // Estilo Stremio: abre a tela de escolha de streams (VÍDEO + ÁUDIO)
-        val intent = Intent(this, StreamsActivity::class.java)
-            .putExtra("id", meta.id)
-            .putExtra("type", meta.type)
-        startActivity(intent)
+    private fun onItemClick(meta: MetaItem) {
+        // Séries → escolher temporada/episódio (estilo Stremio); Filmes → streams direto
+        if (meta.type == "series") {
+            val intent = Intent(this, EpisodesActivity::class.java)
+                .putExtra("id", meta.id)
+                .putExtra("type", "series")
+            startActivity(intent)
+        } else {
+            val intent = Intent(this, StreamsActivity::class.java)
+                .putExtra("id", meta.id)
+                .putExtra("type", meta.type)
+            startActivity(intent)
+        }
+    }
+
+    /** Mostra a aba Home (catálogo Cinemeta) — já é a tela atual. */
+    private fun showHome() {
+        navHome.setTextColor(0xFFFFFFFF.toInt())
+        navDiscover.setTextColor(0xFFAAAAAA.toInt())
+        loadCatalog()
+        focusCatalog()
+    }
+
+    /** Abre o Discover (catálogos de todos os addons, estilo Stremio). */
+    private fun openDiscover() {
+        startActivity(Intent(this, DiscoverActivity::class.java))
     }
 
     private fun openAddons() {

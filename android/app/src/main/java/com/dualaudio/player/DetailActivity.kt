@@ -85,6 +85,10 @@ class DetailActivity : AppCompatActivity() {
         val aIh = intent.getStringExtra("audio_ih")?.takeIf { it.isNotBlank() }
         val vUrl = intent.getStringExtra("video_url")?.takeIf { it.isNotBlank() }
         val aUrl = intent.getStringExtra("audio_url")?.takeIf { it.isNotBlank() }
+        val vSources = intent.getStringArrayListExtra("video_sources")?.toList().orEmpty()
+        val aSources = intent.getStringArrayListExtra("audio_sources")?.toList().orEmpty()
+        val vProxy = parseProxy(intent.getStringExtra("video_proxy"))
+        val aProxy = parseProxy(intent.getStringExtra("audio_proxy"))
         pendingChosenPair = if ((vIh != null || vUrl != null) && (aIh != null || aUrl != null)) {
             val v = Stream(
                 title = intent.getStringExtra("video_title") ?: "Vídeo",
@@ -94,6 +98,8 @@ class DetailActivity : AppCompatActivity() {
                 seeders = null,
                 sizeBytes = null,
                 behaviorHints = null,
+                sources = vSources,
+                proxyHeaders = vProxy,
             )
             val a = Stream(
                 title = intent.getStringExtra("audio_title") ?: "Áudio",
@@ -103,6 +109,8 @@ class DetailActivity : AppCompatActivity() {
                 seeders = null,
                 sizeBytes = null,
                 behaviorHints = null,
+                sources = aSources,
+                proxyHeaders = aProxy,
             )
             val vc = StreamClassified(v, "video4k", false, false, 0)
             val ac = StreamClassified(a, "audioOther", false, false, 0)
@@ -326,9 +334,27 @@ class DetailActivity : AppCompatActivity() {
         return RivuletClient.streamUrlWithTrackers(ih, s.fileIdx, sourcesOf(s))
     }
 
-    private fun sourcesOf(s: Stream): List<String>? =
-        s.behaviorHints?.optJSONArray("sources")
+    private fun sourcesOf(s: Stream): List<String>? {
+        // Prioridade: sources no topo (BestCine) > behaviorHints.sources (Torrentio).
+        if (!s.sources.isNullOrEmpty()) return s.sources
+        return s.behaviorHints?.optJSONArray("sources")
             ?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }
+    }
+
+    /** Converte o proxyHeaders serializado ("chave=valor\n...") de volta em mapa. */
+    private fun parseProxy(raw: String?): Map<String, String>? {
+        if (raw.isNullOrBlank()) return null
+        val out = LinkedHashMap<String, String>()
+        for (line in raw.split("\n")) {
+            val eq = line.indexOf('=')
+            if (eq > 0) {
+                val k = line.substring(0, eq).trim()
+                val v = line.substring(eq + 1).trim()
+                if (k.isNotEmpty()) out[k] = v
+            }
+        }
+        return out.takeIf { it.isNotEmpty() }
+    }
 
     private fun playDirect(videoUrl: String, audioUrl: String) {
         // Nunca deixa a capa/meta por cima do vídeo
@@ -336,10 +362,25 @@ class DetailActivity : AppCompatActivity() {
         if (player == null) {
             player = MpvPlayerView(this, surface).also {
                 it.onEnded = { runOnUiThread { statusText.text = "Fim da reprodução" } }
+                // Estima a hora de término: hora atual + (duração - posição)
+                it.onProgress = { pos, dur ->
+                    runOnUiThread { updateEta(pos, dur) }
+                }
             }
         }
+        // Headers HTTP exigidos pelos servidores (proxyHeaders do Stremio).
+        // Para o par, combina os headers do vídeo e do áudio (o mpv aplica
+        // http-header-fields globalmente a todos os streams HTTP).
+        val headers = LinkedHashMap<String, String>()
+        val vp = currentPair?.video?.stream?.proxyHeaders
+        val ap = currentPair?.audio?.stream?.proxyHeaders
+        vp?.let { headers.putAll(it) }
+        ap?.let { headers.putAll(it) }
+        if (headers.isNotEmpty()) {
+            Log.i(tag, "proxyHeaders aplicados: ${headers.keys.joinToString(", ")}")
+        }
         statusText.text = "Tocando..."
-        player?.play(videoUrl, audioUrl, currentDelay)
+        player?.play(videoUrl, audioUrl, currentDelay, headers)
         delayMinus.isEnabled = true
         delayPlus.isEnabled = true
         tracksBtn.isEnabled = true
@@ -348,6 +389,37 @@ class DetailActivity : AppCompatActivity() {
         pauseBtn.isEnabled = true
         fullscreenBtn.isEnabled = true
         controlsVisible(true)
+    }
+
+    /**
+     * Estima a hora de término: hora atual + (duração - posição).
+     * Ex: agora 02:14, filme de 1h → termina 03:14.
+     */
+    private fun updateEta(pos: Double, dur: Double?) {
+        val d = dur ?: return
+        if (pos < 0 || d <= 0) return
+        val remaining = (d - pos).coerceAtLeast(0.0)
+        val etaMillis = System.currentTimeMillis() + (remaining * 1000).toLong()
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = etaMillis }
+        val h = cal.get(java.util.Calendar.HOUR_OF_DAY)
+        val m = cal.get(java.util.Calendar.MINUTE)
+        val totalMin = (d / 60).toInt()
+        val totalH = totalMin / 60
+        val remainM = totalMin % 60
+        // "⏱ 00:35:12 / 01:45:00 — termina às 03:14"
+        val posTxt = formatClock(pos)
+        val durTxt = formatClock(d)
+        val etaTxt = "%02d:%02d".format(h, m)
+        statusText.text = "⏱ $posTxt / $durTxt  •  termina às $etaTxt"
+    }
+
+    private fun formatClock(seconds: Double): String {
+        val s = seconds.toInt().coerceAtLeast(0)
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        val sec = s % 60
+        return if (h > 0) "%02d:%02d:%02d".format(h, m, sec)
+        else "%02d:%02d".format(m, sec)
     }
 
     /** Alterna play/pause e atualiza o botão. */

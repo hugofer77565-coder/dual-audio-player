@@ -66,6 +66,27 @@
             android:textSize="15sp" />
     </LinearLayout>
 
+    <!-- Filtro por addon: barra horizontal de chips (esquerda/direita) -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="6dp"
+        android:text="Fonte do stream:"
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/addons_filter_rc"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="10dp"
+        android:nextFocusDown="@id/streams_rc"
+        android:orientation="horizontal" />
+
     <!-- Lista de streams -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/streams_rc"
@@ -73,7 +94,8 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:paddingTop="4dp"
-        android:paddingBottom="16dp" />
+        android:paddingBottom="16dp"
+        android:nextFocusUp="@id/addons_filter_rc" />
 
     <!-- Painel inferior: seleção feita + tocar -->
     <LinearLayout

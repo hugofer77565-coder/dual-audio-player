@@ -51,6 +51,18 @@
             android:name=".StreamsActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- Escolha de temporada + episódio (séries, estilo Stremio) -->
+        <activity
+            android:name=".EpisodesActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- Discover: catálogos de todos os addons (estilo Stremio) -->
+        <activity
+            android:name=".DiscoverActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
     </application>
 
 </manifest>

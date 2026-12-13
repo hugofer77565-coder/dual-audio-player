@@ -132,6 +132,13 @@ android/app/src/main/jniLibs/
 | Foco não ia para "▶ Tocar" | `playBtn.requestFocus()` após carregar pares; pré-playback intercepta setas/OK |
 | Capa do filme ficava por cima ao tocar | `metaHeader.visibility = View.GONE` no playDirect (capa some) |
 | Par pré-escolhido da StreamsActivity | DetailActivity lê extras do intent e toca direto |
+| **BestCine: sources no TOPO do stream** | `sources`/`_sizeBytes`/`_videoSize`/bandeira ficam no TOPO (não em behaviorHints); `AddonClient` agora lê topo + behaviorHints |
+| **BestCine: servidores exigem proxyHeaders** | `behaviorHints.proxyHeaders.request` (ex: Maya/vimeos exige Referer/Origin) → aplicado como `http-header-fields` do mpv |
+| **Título BestCine com emojis/multilinha** | `cleanTitle`/`shownTitle` mostram só a 1ª linha útil ("🎬 A Origem") na UI |
+| **Tamanho do BestCine invisível** | `extractSize` lê `_sizeBytes`/`_videoSize`/`behaviorHints.videoSize` (antes só "💾 X GB" do Torrentio) |
+| **Bandeira/servidor do BestCine não mostrado** | `extractFlag` (🇧🇷/🇺🇸/🇵🇹/🇪🇸) + `extractServer` ("Servidor Athena") → `describe()` mostra no item |
+| **Resolução do BestCine invisível** | BestCine coloca a resolução no `name` ("BestCine\n4K HDR"/"1080p") — `extractRes` lê e mostra "BestCine · 4K HDR" no item + resolução na meta |
+| **Bandeira/servidor sumiam nos streams com filename** | flag/servidor agora são extraídos do `title` cru do JSON (não do `behaviorHints.filename`, que é o release name internacional) |
 
 ---
 
@@ -220,16 +227,61 @@ Usuário confirmou: **"deu certo o video está em 4k e o audio em portugues"**.
    `behaviorHints.videoSize` — conferir parsing de tamanho; o `title` do BestCine tem
    emojis (pode quebrar regex).
 
+### Implementado (2026-12-13)
+1. **Seletor de addon na StreamsActivity**: barra de chips horizontais "🎬 Todos |
+   Torrentio | BestCine | ..." no topo. Filtra a lista para um addon só (navegação
+   ←/→ nos chips, ↓ para a lista, ↑ de volta aos chips).
+2. **Correção BestCine (por que não tocava)**:
+   - **sources no topo**: o BestCine entrega `sources: ["tracker:...","dht:..."]` no TOPO
+     do stream (não em `behaviorHints.sources`, que fica `undefined`). Antes os torrents
+     P2P (Luna/Flora/Kratos — os PT-BR) ficavam sem trackers e o DHT da TV não conectava.
+     `AddonClient.extractSources` agora lê topo + behaviorHints; `Stream.sources` é
+     propagado via intent → `sourcesOf()` no DetailActivity.
+   - **proxyHeaders**: streams diretos que exigem Referer/Origin (ex: Servidor Maya/vimeos,
+     `behaviorHints.proxyHeaders.request`) agora viram `http-header-fields` do mpv.
+   - **tamanho**: `_sizeBytes`/`_videoSize` agora são lidos (antes só "💾 X GB").
+3. **Bandeira + fonte no item de stream**: cada item mostra a bandeira (🇧🇷 PT-BR,
+   🇺🇸 EN, 🇵🇹 PT, 🇪🇸 ES...) e o servidor/fonte ("⚡ Servidor Athena") no meta —
+   igual ao Stremio. Título limpo (sem emojis/multilinha).
+4. **Resolução do BestCine no item**: o BestCine anuncia a resolução no `name`
+   ("BestCine\n4K HDR", "BestCine\n1080p"). O app agora extrai (campo `res`) e mostra
+   "BestCine · 4K HDR" na linha do addon + "4K HDR" na meta, igual ao Stremio.
+5. **Bandeira/servidor corretos mesmo com filename**: flag/servidor são lidos do
+   `title` cru do BestCine (que tem "⚡ Servidor Kratos P2P | 🇺🇸 Legendado [L]"),
+   não do `behaviorHints.filename` (release name internacional). Ex de item exibido:
+   "BestCine · 4K HDR" / "🇺🇸 EN ⚡ Servidor Kratos P2P 4K HDR HEVC 20,5GB".
+6. **Fix exibição BestCine ("mídias que não são do BestCine")**: o `displayTitle`
+   agora usa o `title` cru do addon ("🎬 A Origem") em vez do `behaviorHints.filename`
+   (release internacional "You.Can.See.Everything.2026...CHORTLE.mkv"). Cada item do
+   BestCine mostra o título BR + "BestCine · 1080p/4K HDR" + bandeira/servidor — as
+   mídias que o usuário reconhece no Stremio.
+7. **Menu lateral estilo Stremio (Home/Discover)**: sidebar esquerda com 🏠 Home
+   (catálogo Cinemeta + busca) e 🔍 Discover (catálogos de TODOS os addons instalados,
+   BestCine primeiro: Filmes Populares, Séries em Destaque, Animes, Doramas, Obras-
+   Primas... + Cinemeta). `DiscoverActivity` lê os manifests e monta rows por catálogo
+   (trunca a 40 itens/row para a TV).
+8. **Séries: temporada + episódio (estilo Stremio)**: `EpisodesActivity` recebe o id da
+   série, busca a meta (videos/seasons) e mostra chips de temporada + lista de episódios
+   (ex: Squid Game T1/T2/T3, E1 "Red Light, Green Light"...). Ao escolher um episódio,
+   abre a `StreamsActivity` com id `ttXXXX:S:E` → streams do episódio exato.
+9. **ETA no player**: mostra "⏱ 00:35:12 / 01:45:00 • termina às 03:14" (hora atual +
+   duração - posição). Ex: 02:14 + filme 1h → 03:14. Via `onProgress` (time-pos/duration).
+
 ### Médio prazo (features)
-1. **Catálogo por addon**: hoje a Home só usa Cinemeta (top). Addons como BestCine têm
-   `/catalog`; seria bom mostrar rows de cada addon com catálogo (estilo Stremio de verdade).
-2. **Continuar de onde parou**: temporada/episódio (type=series: `tt1375666:1:2` — hoje o
-   `StreamsActivity`/`DetailActivity` buscam `stream/movie/tt...json`, mas para série o id
-   precisa de `:season:episode`; a entrada "episode" não está na UI).
-3. **Escolher addon/filtrar** na StreamsActivity (hoje mostra todos misturados por cabeçalho;
-   poder filtrar por addon seria um plus).
+1. ~~**Catálogo por addon**~~ ✅ **FEITO**: o Discover (sidebar) mostra rows de cada addon
+   com catálogo (BestCine: Filmes, Séries, Animes, Doramas, Obras-Primas, Canais...;
+   Cinemeta: Popular/New/Featured) — estilo Stremio de verdade.
+2. ~~**Continuar de onde parou (temporada/episódio)**~~ ✅ **FEITO**: `EpisodesActivity`
+   seleciona temporada → episódio → `StreamsActivity` com id `ttXXXX:S:E`.
+3. ✅ **Escolher addon/filtrar** na StreamsActivity (barra de chips por addon).
 4. **Legendas** (subtitles) do addon.
 5. **Lembrar último escolhido** / persistir par preferido.
+6. **BestCine display (backlog do usuário)**: o usuário reportou que ao clicar no BestCine
+   só apareciam mídias que "não parecem ser dele" — as do Stremio não apareciam. Já
+   parcialmente corrigido (título usa `title` do addon, não o filename; bandeira/servidor/
+   resolução mostrados). **Pendente de validar na TV** se agora aparecem as mídias esperadas
+   (ex: "A Origem 1080p dublado" com Servidor Luna/Flora). Se ainda não bater com o Stremio,
+   investigar a ordenação/agrupamento do BestCine vs o que o Stremio mostra.
 
 ### Técnico
 1. **Testes do protótipo Node**: `cd C:\Dev\projeto\dual-audio && node --test` (37 passam).
