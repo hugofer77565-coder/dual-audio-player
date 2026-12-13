@@ -19,10 +19,12 @@ import kotlinx.coroutines.withContext
 /**
  * StreamsActivity — escolha manual de streams estilo Stremio.
  *
- * Mostra TODOS os streams de todos os addons instalados, ordenados do melhor
- * para o pior (ordem Stremio: 4K > 1080p > 720p > resto, depois mais seeders
- * e menor tamanho). O usuário escolhe o VÍDEO (modo 🎬) e o ÁUDIO (modo 🎵);
- * depois "▶ Tocar" abre o DetailActivity com o par escolhido.
+ * Mostra TODOS os streams de todos os addons instalados, AGRUPADOS POR ADDON
+ * (como o Stremio: "Torrentio", "BestCine", ...), e dentro de cada addon os
+ * streams vêm ordenados do melhor para o pior (ordem Stremio: 4K > 1080p >
+ * 720p > resto, depois mais seeders e menor tamanho). O usuário escolhe o
+ * VÍDEO (modo 🎬) e o ÁUDIO (modo 🎵); depois "▶ Tocar" abre o DetailActivity
+ * com o par escolhido.
  */
 class StreamsActivity : AppCompatActivity() {
 
@@ -42,9 +44,8 @@ class StreamsActivity : AppCompatActivity() {
     private var imdbId = ""
     private var type = "movie"
 
-    // streams por addon, ordenados (melhores primeiro)
-    private val byAddon = LinkedHashMap<String, List<StreamClassified>>()
-    private val flattened = mutableListOf<StreamEntry>()
+    // Linhas da lista: cabeçalhos de addon + streams (ordem Stremio por addon)
+    private val rows = mutableListOf<Row>()
 
     private var mode = MODE_VIDEO
     private var selectedVideo: StreamClassified? = null
@@ -55,10 +56,18 @@ class StreamsActivity : AppCompatActivity() {
     companion object {
         private const val MODE_VIDEO = 0
         private const val MODE_AUDIO = 1
+        private const val TYPE_HEADER = 0
+        private const val TYPE_STREAM = 1
+    }
+
+    /** Uma linha da lista: cabeçalho de addon ou stream. */
+    sealed class Row {
+        data class Header(val addon: String, val count: Int) : Row()
+        data class Item(val entry: StreamEntry) : Row()
     }
 
     /** Um stream na lista, com o nome do addon de origem. */
-    data class StreamEntry(val addon: String, val stream: StreamClassified)
+    data class StreamEntry(val addon: String, val addonBase: String, val stream: StreamClassified)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,48 +100,57 @@ class StreamsActivity : AppCompatActivity() {
 
     private fun loadStreams() {
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                val addons = AddonManager.getInstalled(this@StreamsActivity)
-                val map = LinkedHashMap<String, MutableList<StreamClassified>>()
-                for (addon in addons) {
-                    try {
-                        val streams = client.fetchStreams(addon, type, imdbId)
-                        if (streams.isNotEmpty()) {
-                            Log.i(tag, "addon OK: $addon → ${streams.size} streams")
-                            map[addon] = streams.toMutableList()
-                        }
-                    } catch (e: Exception) {
-                        Log.w(tag, "addon falhou: $addon — ${e.message}")
-                    }
-                }
-                map
+            val byAddon = withContext(Dispatchers.IO) { fetchAllByAddon() }
+            buildRows(byAddon)
+            adapter.notifyDataSetChanged()
+            titleText.text = if (rows.isEmpty()) {
+                "Nenhum stream encontrado nos addons."
+            } else {
+                val total = rows.filterIsInstance<Row.Item>().count()
+                "Escolher streams — $total opções, ${rows.filterIsInstance<Row.Header>().count()} addons"
             }
-            byAddon.clear()
-            byAddon.putAll(result)
-            renderList()
+            // Foco inicial no primeiro stream
+            focusFirstStream()
         }
     }
 
-    /** Monta a lista plana (por addon, com ordem Stremio dentro de cada um). */
-    private fun renderList() {
-        flattened.clear()
-        for ((addon, streams) in byAddon) {
-            // Ordena dentro do addon: melhores primeiro (ordem Stremio)
-            val ordered = client.orderStremio(streams)
-            for (s in ordered) {
-                flattened.add(StreamEntry(friendlyName(addon), s))
+    private suspend fun fetchAllByAddon(): LinkedHashMap<String, List<StreamClassified>> {
+        val addons = AddonManager.getInstalled(this)
+        val map = LinkedHashMap<String, List<StreamClassified>>()
+        for (addon in addons) {
+            try {
+                val streams = client.fetchStreams(addon, type, imdbId)
+                if (streams.isNotEmpty()) {
+                    Log.i(tag, "addon OK: $addon → ${streams.size} streams")
+                    map[addon] = streams
+                }
+            } catch (e: Exception) {
+                Log.w(tag, "addon falhou: $addon — ${e.message}")
             }
         }
-        adapter.notifyDataSetChanged()
-        if (flattened.isEmpty()) {
-            titleText.text = "Nenhum stream encontrado nos addons."
-        } else {
-            titleText.text = "Escolher streams — ${flattened.size} opções"
+        return map
+    }
+
+    /** Monta as linhas: um cabeçalho por addon + streams ordenados (melhor primeiro). */
+    private fun buildRows(byAddon: Map<String, List<StreamClassified>>) {
+        rows.clear()
+        for ((addon, streams) in byAddon) {
+            val label = friendlyName(addon)
+            val ordered = client.orderStremio(streams)
+            rows.add(Row.Header(label, ordered.size))
+            for (s in ordered) {
+                rows.add(Row.Item(StreamEntry(label, addon, s)))
+            }
         }
-        // Foco inicial no primeiro item
+    }
+
+    private fun focusFirstStream() {
         streamsRc.postDelayed({
-            val vh = streamsRc.findViewHolderForAdapterPosition(0) as? StreamVH
-            vh?.root?.requestFocus()
+            val first = rows.indexOfFirst { it is Row.Item }
+            if (first >= 0) {
+                val vh = streamsRc.findViewHolderForAdapterPosition(first) as? StreamVH
+                vh?.root?.requestFocus()
+            }
         }, 150)
     }
 
@@ -153,15 +171,13 @@ class StreamsActivity : AppCompatActivity() {
         pickedAudio.text = "ÁUDIO: ${a.take(80)}"
         selectionPanel.visibility = View.VISIBLE
         playBtn.isEnabled = selectedVideo != null && selectedAudio != null
-        // Atualiza só o item afetado (preserva o foco do RecyclerView na TV)
         updateBadgeOnly()
     }
 
     private fun updateBadgeOnly() {
-        // Re-binda apenas os 1-2 itens que mudaram de badge
-        val positions = flattened.indices.filter { i ->
-            val s = flattened[i].stream
-            s == selectedVideo || s == selectedAudio
+        val positions = rows.indices.filter { i ->
+            val item = rows[i] as? Row.Item ?: return@filter false
+            item.entry.stream == selectedVideo || item.entry.stream == selectedAudio
         }
         for (p in positions) adapter.notifyItemChanged(p)
     }
@@ -193,6 +209,7 @@ class StreamsActivity : AppCompatActivity() {
         val host = url.replace("https://", "").replace("http://", "").split("/").firstOrNull() ?: url
         return when {
             host.contains("torrentio") -> "Torrentio"
+            host.contains("bestcine") -> "BestCine"
             host.contains("mediafusion") -> "MediaFusion"
             host.contains("comet") -> "Comet"
             host.contains("jackettio") -> "Jackettio"
@@ -204,36 +221,49 @@ class StreamsActivity : AppCompatActivity() {
     // ---- adapter ----
 
     inner class StreamAdapter(private val onClick: (StreamEntry) -> Unit) :
-        RecyclerView.Adapter<StreamVH>() {
+        RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): StreamVH {
-            val v = android.view.LayoutInflater.from(parent.context)
-                .inflate(R.layout.item_stream, parent, false)
-            return StreamVH(v)
-        }
+        override fun getItemViewType(position: Int): Int =
+            if (rows[position] is Row.Header) TYPE_HEADER else TYPE_STREAM
 
-        override fun onBindViewHolder(holder: StreamVH, position: Int) {
-            val entry = flattened[position]
-            val s = entry.stream
-            holder.addon.text = entry.addon
-            holder.title.text = s.stream.title
-            holder.meta.text = client.describe(s)
-
-            // Badge: indica se é o VÍDEO ou ÁUDIO escolhido (ou ambos)
-            val isV = selectedVideo == s
-            val isA = selectedAudio == s
-            holder.badge.text = when {
-                isV && isA -> "🎬🎵"
-                isV -> "🎬 VÍDEO"
-                isA -> "🎵 ÁUDIO"
-                else -> ""
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            return if (viewType == TYPE_HEADER) {
+                HeaderVH(android.view.LayoutInflater.from(parent.context)
+                    .inflate(R.layout.item_addon_header, parent, false))
+            } else {
+                StreamVH(android.view.LayoutInflater.from(parent.context)
+                    .inflate(R.layout.item_stream, parent, false))
             }
-            holder.root.setOnClickListener { onClick(entry) }
-            holder.root.isFocusable = true
-            holder.root.isClickable = true
         }
 
-        override fun getItemCount() = flattened.size
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (val row = rows[position]) {
+                is Row.Header -> {
+                    (holder as HeaderVH).text.text = "◈ ${row.addon} (${row.count})"
+                    holder.itemView.isFocusable = false
+                }
+                is Row.Item -> {
+                    val h = holder as StreamVH
+                    val s = row.entry.stream
+                    h.addon.text = row.entry.addon
+                    h.title.text = s.stream.title
+                    h.meta.text = client.describe(s)
+                    val isV = selectedVideo == s
+                    val isA = selectedAudio == s
+                    h.badge.text = when {
+                        isV && isA -> "🎬🎵"
+                        isV -> "🎬 VÍDEO"
+                        isA -> "🎵 ÁUDIO"
+                        else -> ""
+                    }
+                    h.root.setOnClickListener { onClick(row.entry) }
+                    h.root.isFocusable = true
+                    h.root.isClickable = true
+                }
+            }
+        }
+
+        override fun getItemCount() = rows.size
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -245,11 +275,16 @@ class StreamsActivity : AppCompatActivity() {
     }
 }
 
-/** ViewHolder do item de stream (fora do adapter — Kotlin proíbe classe dentro de inner). */
+/** ViewHolder do item de stream. */
 class StreamVH(v: View) : RecyclerView.ViewHolder(v) {
     val root: View = v
     val badge: TextView = v.findViewById(R.id.stream_badge)
     val addon: TextView = v.findViewById(R.id.stream_addon)
     val title: TextView = v.findViewById(R.id.stream_title)
     val meta: TextView = v.findViewById(R.id.stream_meta)
+}
+
+/** ViewHolder do cabeçalho de addon. */
+class HeaderVH(v: View) : RecyclerView.ViewHolder(v) {
+    val text: TextView = v as TextView
 }

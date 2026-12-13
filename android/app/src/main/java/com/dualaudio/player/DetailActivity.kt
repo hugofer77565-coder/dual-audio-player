@@ -175,6 +175,7 @@ class DetailActivity : AppCompatActivity() {
                 Log.i(tag, "meta carregado: ${meta.name} (${meta.year}) — id=$imdbId")
                 if (chosPattern != null) {
                     // Par pré-escolhido na tela de streams → toca direto
+                    metaHeader.visibility = View.GONE  // não deixa a capa por cima
                     controlsVisible(true)
                     candidatePairs = listOf(chosPattern)
                     startPlayback()
@@ -330,6 +331,8 @@ class DetailActivity : AppCompatActivity() {
             ?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }
 
     private fun playDirect(videoUrl: String, audioUrl: String) {
+        // Nunca deixa a capa/meta por cima do vídeo
+        metaHeader.visibility = View.GONE
         if (player == null) {
             player = MpvPlayerView(this, surface).also {
                 it.onEnded = { runOnUiThread { statusText.text = "Fim da reprodução" } }

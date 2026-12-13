@@ -19,6 +19,7 @@ object AddonManager {
         "https://torrentio.strem.fun",
         "https://v3-cinemeta.strem.io",
         "https://mediafusion.elfhosted.com",
+        "https://bestcine.dpdns.org/bc_d985bcfbb16569a02f79c876",
     )
 
     /** URLs de manifest de addons conhecidos (para a tela "instalar"). */
@@ -27,6 +28,7 @@ object AddonManager {
         "https://torrentio.strem.fun/realdebrid",
         "https://v3-cinemeta.strem.io",
         "https://mediafusion.elfhosted.com",
+        "https://bestcine.dpdns.org/bc_d985bcfbb16569a02f79c876",
         "https://comet.elfhosted.com",
         "https://jackettio.elfhosted.com",
         "https://opensubtitles-v3.strem.io",
