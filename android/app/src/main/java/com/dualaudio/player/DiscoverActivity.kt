@@ -87,11 +87,17 @@ class DiscoverActivity : AppCompatActivity() {
             val i = android.content.Intent(this, EpisodesActivity::class.java)
                 .putExtra("id", meta.id)
                 .putExtra("type", "series")
+                .putExtra("meta_title", meta.name)
+                .putExtra("meta_year", meta.year ?: "")
+                .putExtra("meta_poster", meta.poster ?: "")
             startActivity(i)
         } else {
             val i = android.content.Intent(this, StreamsActivity::class.java)
                 .putExtra("id", meta.id)
                 .putExtra("type", meta.type)
+                .putExtra("meta_title", meta.name)
+                .putExtra("meta_year", meta.year ?: "")
+                .putExtra("meta_poster", meta.poster ?: "")
             startActivity(i)
         }
     }

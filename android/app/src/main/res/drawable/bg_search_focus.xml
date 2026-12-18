@@ -1,20 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Campo de busca com destaque de foco (controle TV) -->
+<!-- Campo de texto da busca. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape android:shape="rectangle">
-            <solid android:color="#331E1E2E" />
-            <corners android:radius="12dp" />
-            <stroke
-                android:width="3dp"
-                android:color="#FFFF8A00" />
+            <corners android:radius="10dp" />
+            <solid android:color="@color/bg_input" />
+            <stroke android:width="2dp" android:color="@color/accent" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#221E1E2E" />
-            <corners android:radius="12dp" />
-            <stroke android:width="1dp" android:color="#33444444" />
+            <corners android:radius="10dp" />
+            <solid android:color="@color/bg_input" />
+            <stroke android:width="1dp" android:color="@color/stroke" />
         </shape>
     </item>
 </selector>

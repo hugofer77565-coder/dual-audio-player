@@ -35,12 +35,15 @@ class MovieAdapter(
         holder.name.text = item.name
         holder.year.text = item.year ?: ""
         holder.year.visibility = if (item.year.isNullOrBlank()) View.GONE else View.VISIBLE
-        holder.poster.setImageResource(android.R.color.darker_gray)
+        val fallback = androidx.core.content.ContextCompat.getDrawable(
+            holder.itemView.context, R.drawable.bg_poster_fallback
+        )
+        holder.poster.setImageDrawable(fallback)
         Glide.with(holder.poster)
             .load(item.poster)
             .centerCrop()
-            .placeholder(android.R.color.darker_gray)
-            .error(android.R.color.darker_gray)
+            .placeholder(fallback)
+            .error(fallback)
             .into(holder.poster)
         holder.card.setOnClickListener { onClick(item) }
         holder.card.contentDescription = item.name
@@ -93,7 +96,8 @@ class CatalogRowAdapter(
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
-        val (title, items) = rows[position]
+        val (rawTitle, items) = rows[position]
+        val title = UiText.clean(rawTitle)
         holder.title.text = title
         if (holder.innerAdapter == null) {
             holder.innerAdapter = MovieAdapter(items, onMovieClick)

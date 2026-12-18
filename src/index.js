@@ -20,10 +20,11 @@ import { organizeStreams } from "./classify.js";
 import { buildMpvCommand, findMpvBinary } from "./mpv.js";
 import { bestPair, describeDelivery } from "./pair.js";
 import { choosePair } from "./choose.js";
+import { healthOfUrl, healthOfTorrent } from "./health.js";
 
 const args = process.argv.slice(2);
 
-const FLAGS = new Set(["--json", "--play", "--help", "-h", "--serve", "--choose"]);
+const FLAGS = new Set(["--json", "--play", "--help", "-h", "--serve", "--choose", "--health"]);
 const positional = args.filter((a) => !FLAGS.has(a));
 
 const asJson = args.includes("--json");
@@ -31,6 +32,7 @@ const doPlay = args.includes("--play");
 const doHelp = args.includes("--help") || args.includes("-h");
 const doServe = args.includes("--serve");
 const doChoose = args.includes("--choose");
+const doHealth = args.includes("--health");
 
 const [typeArg = "movie", imdbId, ...extraAddons] = positional;
 const TYPE = typeArg === "series" || typeArg === "tv" ? "series" : "movie";
@@ -43,11 +45,12 @@ const addonList =
 function usage() {
   console.error(
     [
-      "Uso: node src/index.js <movie|series> <imdbId> [addonBaseUrl ...] [--json] [--play]",
+      "Uso: node src/index.js <movie|series> <imdbId> [addonBaseUrl ...] [--json] [--play] [--health]",
       "  Ex: node src/index.js movie tt1375666",
       '  Ex: node src/index.js movie tt1375666 "https://torrentio.strem.fun" "https://mediafusion.elfhosted.com"',
       "  Ex: node src/index.js movie tt1375666 --json   → saída JSON para scripts",
       "  Ex: node src/index.js movie tt1375666 --play   → abre o mpv com o par escolhido",
+      "  Ex: node src/index.js movie tt1375666 --health → testa a saúde do par (torrent ou url)",
       "",
     ].join("\n")
   );
@@ -221,6 +224,27 @@ async function main() {
   console.log(`  ÁUDIO: entrega = ${describeDelivery(pair.audio)}`);
   if (pair.video.stream.behaviorHints?.proxyHeaders) {
     console.log(`  (este addon exige proxyHeaders — serão passados ao mpv)`);
+  }
+
+  // --health: verifica a saúde de CADA lado do par (torrent OU url),
+  // igual à "🩺 Testar" do app Android. Não toca; só reporta.
+  if (doHealth) {
+    console.log(`\n── Verificação de saúde (--health) ───────────────────`);
+    const check = async (role, s) => {
+      const label = role === "vídeo" ? "VÍDEO" : "ÁUDIO";
+      const r = s.url
+        ? await healthOfUrl(s.url)
+        : await healthOfTorrent(s.infoHash, s.fileIdx ?? 0, { timeoutMs: 30_000 });
+      const emoji = r.ok ? "✅" : "❌";
+      console.log(`  ${emoji} ${label}: ${r.status} (${r.latencyMs}ms)`);
+      if (r.detail) console.log(`      → ${r.detail}`);
+      return r.ok;
+    };
+    const vOk = await check("vídeo", pair.video.stream);
+    const aOk = await check("áudio", pair.audio.stream);
+    const ok = vOk && aOk;
+    console.log(ok ? "\n  ✅ Par saudável — pronto para tocar." : "\n  ⚠️ Uma das fontes falhou no teste.");
+    process.exit(ok ? 0 : 2);
   }
 
   const cmd = buildMpvCommand({

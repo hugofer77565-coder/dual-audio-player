@@ -125,6 +125,9 @@ class EpisodesActivity : AppCompatActivity() {
             .putExtra("id", streamId)
             .putExtra("type", "series")
             .putExtra("context_title", ctx)
+            .putExtra("meta_title", meta?.name ?: "")
+            .putExtra("meta_year", meta?.year ?: "")
+            .putExtra("meta_poster", meta?.poster ?: "")
         startActivity(intent)
     }
 
@@ -160,8 +163,8 @@ class EpisodesActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             val season = meta?.seasons?.getOrNull(position) ?: return
             val tv = (holder as AddonFilterVH).text
-            tv.text = if (season == 0) "Specials" else "Temporada $season" +
-                    if (season == activeSeason) " ●" else ""
+            tv.text = if (season == 0) "Especiais" else "Temporada $season"
+            tv.isSelected = season == activeSeason
             holder.itemView.setOnClickListener { onClick(season) }
         }
 
@@ -180,7 +183,7 @@ class EpisodesActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: EpisodeVH, position: Int) {
             val v = episodes[position]
-            holder.num.text = if (v.episode == 0) "★ Especial" else "E${v.episode}"
+            holder.num.text = if (v.episode == 0) "ESPECIAL" else "E${v.episode}"
             holder.name.text = v.name.ifBlank { "Episódio ${v.episode}" }
             holder.badge.text = ""
             holder.itemView.setOnClickListener { onClick(v) }

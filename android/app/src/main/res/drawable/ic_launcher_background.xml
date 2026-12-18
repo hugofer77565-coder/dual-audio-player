@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fundo do ícone: carvão frio com brilho menta no topo-esquerda e um
+     respiro azul no canto inferior direito (as duas cores de papel do app). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:startColor="#141D2C"
+                android:endColor="#06080D" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.30"
+                android:centerY="0.24"
+                android:gradientRadius="64dp"
+                android:startColor="#3D5EEAD4"
+                android:endColor="#00000000" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.80"
+                android:centerY="0.82"
+                android:gradientRadius="54dp"
+                android:startColor="#267DD3FC"
+                android:endColor="#00000000" />
+        </shape>
+    </item>
+</layer-list>

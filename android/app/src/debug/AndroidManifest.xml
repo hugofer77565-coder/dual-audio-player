@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- APENAS BUILDS DEBUG: permite injetar URLs no player via adb
+     (am start) para diagnosticar como o mpv monta as requisições HTTP.
+     O build de release continua com exported=false. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <activity
+            android:name=".DetailActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+        <!-- diagnóstico: abrir a lista de streams direto com um id -->
+        <activity
+            android:name=".StreamsActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+    </application>
+
+</manifest>

@@ -73,6 +73,9 @@ class AddonClient {
 
         // Regex de PT-BR (porta do classify.js)
         private val PT_RE = Regex("(pt[\\s._-]?br|portugues|português|brazilian|brasileiro|nacional|dublado|dubbed|legendado\\s*pt|dual[\\s._-]*audio|áudio\\s*dual|a\\s*origem)", RegexOption.IGNORE_CASE)
+        // "Legendado" = áudio ORIGINAL com legenda: nunca é a faixa PT-BR, mesmo
+        // que o título do filme esteja em português (caso real: "A Origem").
+        private val LEGENDADO_RE = Regex("legendado|\\[L\\]|\\bLEG\\b", RegexOption.IGNORE_CASE)
         // Grupos de release BRASILEIROS confiáveis: sempre têm faixa dublada PT-BR
         // como áudio (ex: 210GJI, BLUDV/Carlos José, Belex). "A Origem" é o título
         // nacional de Inception.
@@ -91,7 +94,9 @@ class AddonClient {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "DualAudioPlayer/0.1")
+                setRequestProperty("User-Agent", "DualAudioPlayer/0.3")
+                // Cloudflare (BestCine) recusa requests sem Accept com 403.
+                setRequestProperty("Accept", "application/json, */*")
             }
             try {
                 val code = conn.responseCode
@@ -119,11 +124,15 @@ class AddonClient {
         // Grupo BR (210GJI, BLUDV/Carlos José, Belex...) → release nacional com
         // faixa dublada PT-BR garantida (mesmo que o título diga "dual audio").
         if (BR_GROUP_RE.containsMatchIn(title)) return true
+        // pt-br / dublado explícito vence (ex: "Dual Audio [Português]").
+        if (Regex("pt[\\s._-]?br|portugues|português|brazilian|brasileiro|nacional|dublado", RegexOption.IGNORE_CASE).containsMatchIn(title)) return true
+        // "Legendado"/[L] = áudio original com legenda → não é PT-BR. Isto evita
+        // que releases internacionais do filme "A Origem" caiam no grupo PT só
+        // porque o título está traduzido.
+        if (LEGENDADO_RE.containsMatchIn(title)) return false
         // "A Origem" (título BR de Inception) + sem outro idioma forte → nacional.
         val hasOther = OTHER_LANG_RE.containsMatchIn(title)
-        if (!hasOther && PT_RE.containsMatchIn(title)) return true
-        // pt-br / dublado explícito vence (ex: "Dual Audio [Português]").
-        return Regex("pt[\\s._-]?br|portugues|português|brazilian|brasileiro|nacional|dublado", RegexOption.IGNORE_CASE).containsMatchIn(title)
+        return !hasOther && PT_RE.containsMatchIn(title)
     }
 
     private fun isPlaceholder(s: JSONObject): Boolean = PLACEHOLDER_RE.containsMatchIn(streamTitle(s))
@@ -139,14 +148,14 @@ class AddonClient {
     private fun extractFlag(titleLines: List<String>, filename: String): String {
         // Flags nacionais explícitas no título (ordem de prioridade: BR primeiro)
         val flagPriority = listOf(
-            "🇧🇷" to "🇧🇷 PT-BR",
-            "🇺🇸" to "🇺🇸 EN",
-            "🇵🇹" to "🇵🇹 PT",
-            "🇪🇸" to "🇪🇸 ES",
-            "🇬🇧" to "🇬🇧 EN",
-            "🇫🇷" to "🇫🇷 FR",
-            "🇩🇪" to "🇩🇪 DE",
-            "🇮🇹" to "🇮🇹 IT",
+            "🇧🇷" to "PT-BR",
+            "🇺🇸" to "EN",
+            "🇵🇹" to "PT",
+            "🇪🇸" to "ES",
+            "🇬🇧" to "EN",
+            "🇫🇷" to "FR",
+            "🇩🇪" to "DE",
+            "🇮🇹" to "IT",
         )
         for ((f, label) in flagPriority) {
             for (line in titleLines) {
@@ -156,11 +165,11 @@ class AddonClient {
         // Palavras-chave de áudio no título (sem flag explícita)
         val joined = titleLines.joinToString(" ")
         if (Regex("dublado|portugues|português|pt[\\s._-]?br|dual[\\s._-]*audio|áudio\\s*dual", RegexOption.IGNORE_CASE)
-                .containsMatchIn(joined)) return "🇧🇷 PT-BR"
-        if (Regex("legendado|legenda", RegexOption.IGNORE_CASE).containsMatchIn(joined)) return "🇺🇸 EN [Leg]"
+                .containsMatchIn(joined)) return "PT-BR"
+        if (Regex("legendado|legenda", RegexOption.IGNORE_CASE).containsMatchIn(joined)) return "EN [Leg]"
         // filename: procura PT-BR/dublado também
         if (Regex("dublado|portugues|português|pt[\\s._-]?br|nacional", RegexOption.IGNORE_CASE)
-                .containsMatchIn(filename)) return "🇧🇷 PT-BR"
+                .containsMatchIn(filename)) return "PT-BR"
         return ""
     }
 
@@ -304,35 +313,83 @@ class AddonClient {
 
     /**
      * Busca streams de um addon e retorna os classificados (sem placeholders).
+     *
+     * O BestCine declara `manifest.resources` como array de STRINGS
+     * (["catalog","meta","stream"]), não como objetos com `types`. Antes o
+     * parsing só lia objetos → `types` vazio → o tipo caía sempre em "movie" →
+     * séries eram buscadas em /stream/movie/ttXXXX:S:E.json → 0 streams.
+     * Agora `declaredStreamTypes()` entende os dois formatos e o fallback
+     * tenta series/movie.
      */
     suspend fun fetchStreams(addon: String, type: String, imdbId: String): List<StreamClassified> {
         val base = addon.trimEnd('/')
         val manifest = fetchJson("$base/manifest.json") ?: return emptyList()
-        val types = manifest.optJSONArray("resources")
-            ?.let { arr ->
-                (0 until arr.length()).mapNotNull { i ->
-                    val r = arr.optJSONObject(i)
-                    if (r?.optString("name") == "stream") r.optJSONArray("types") else null
-                }.flatMap { typesArr -> (0 until typesArr.length()).map { typesArr.optString(it) } }
-            } ?: emptyList()
+        // O protocolo Stremio permite `resources` como array de STRINGS
+        // (["catalog","meta","stream"]) OU de OBJETOS ([{"name":"stream","types":[...]}]).
+        // O BestCine usa strings — antes o código só lia objetos, então `types`
+        // ficava vazio e séries eram buscadas em /stream/movie/ttXXXX:S:E.json → 0 streams.
+        val types = declaredStreamTypes(manifest)
 
+        // Tipo a usar na URL do /stream. Se o manifest não declara tipos
+        // (BestCine usa resources como strings), confia no `type` da UI.
         val useType = when {
             types.contains(type) -> type
             types.contains("movie") -> "movie"
+            types.isNotEmpty() -> types.first()
+            type == "series" || type == "tv" -> type
             else -> "movie"
         }
 
-        val data = fetchJson("$base/stream/$useType/$imdbId.json") ?: return emptyList()
-        val streams = data.optJSONArray("streams") ?: return emptyList()
+        // Busca primária + fallback: se o tipo primário falhar (null ou 0
+        // streams), tenta o outro (movie/series).
+        val candidates = if (useType == "movie") listOf("movie", "series") else listOf(useType, "movie")
+        var streams: List<StreamClassified>? = null
+        for (c in candidates) {
+            val data = fetchJson("$base/stream/$c/$imdbId.json")
+            val arr = data?.optJSONArray("streams") ?: continue
+            if (arr.length() == 0) continue
+            streams = classifyAll(arr)
+            if (!streams.isNullOrEmpty()) break
+        }
+        val finalStreams = streams ?: emptyList()
+        if (finalStreams.isEmpty()) return emptyList()
 
-        // A Mi TV Stick é lenta; o org.json + regex + alocação por stream custa caro
-        // para 500+ streams (ex: Torrentio). Limitamos o processamento aos N
-        // primeiros (o Torrentio já vem ordenado por seeders/qualidade). Os
-        // melhores 4K/PT-BR quase sempre estão no topo.
-        val capped = minOf(streams.length(), MAX_STREAMS_PER_ADDON)
+        // Limitamos o processamento aos N primeiros (a Mi TV é lenta com 500+
+        // streams do Torrentio). Os melhores 4K/PT-BR quase sempre estão no topo.
+        return finalStreams.take(MAX_STREAMS_PER_ADDON)
+    }
+
+    /**
+     * Tipos que o addon declara para o recurso `stream`. Suporta os DOIS
+     * formatos do protocolo:
+     *  - resources: ["stream", "catalog"]                     → array de strings
+     *  - resources: [{"name":"stream","types":["movie",...]}] → array de objetos
+     */
+    private fun declaredStreamTypes(manifest: JSONObject): List<String> {
+        val arr = manifest.optJSONArray("resources") ?: return emptyList()
+        // Tenta objetos primeiro (addon-sdk clássico)
+        val fromObjects = (0 until arr.length()).mapNotNull { i ->
+            val r = arr.optJSONObject(i)
+            if (r?.optString("name") == "stream") r.optJSONArray("types") else null
+        }.flatMap { typesArr -> (0 until typesArr.length()).map { typesArr.optString(it) } }
+        if (fromObjects.isNotEmpty()) return fromObjects
+        // Formatos de strings: se "stream" está listado, o addon atende qualquer
+        // tipo suportado — usamos os `types` raiz do manifest como fallback.
+        val hasStream = (0 until arr.length()).any { idx -> arr.optString(idx) == "stream" }
+        if (hasStream) {
+            return manifest.optJSONArray("types")
+                ?.let { t -> (0 until t.length()).map { t.optString(it) } }
+                ?: emptyList()
+        }
+        return emptyList()
+    }
+
+    /** Classifica um array JSON de streams (ignora placeholders de configuração). */
+    private fun classifyAll(arr: org.json.JSONArray): List<StreamClassified> {
+        val capped = minOf(arr.length(), MAX_STREAMS_PER_ADDON)
         val result = ArrayList<StreamClassified>(capped)
         for (i in 0 until capped) {
-            val s = streams.optJSONObject(i) ?: continue
+            val s = arr.optJSONObject(i) ?: continue
             if (isPlaceholder(s)) continue
             result.add(classify(s))
         }
@@ -426,62 +483,77 @@ class AddonClient {
 
     /**
      * Ordena streams no estilo do Stremio: as MELHORES primeiro.
-     * Critérios em ordem:
-     *   1. Qualidade/resolução (4K > 1080p > 720p > resto) — pelo score
-     *   2. Seeders (torrent mais vivo = carrega rápido)
-     *   3. Menor tamanho (streaming mais rápido)
+     *
+     * Para "voltar a aparecer" os mp4 diretos do BestCine (Servidor
+     * Selene/Helios/Apollo/Zara/Lya — /r/.../video.mp4), que tocam na hora sem
+     * depender de DHT/torrent (gargalo da TV), a entrega por URL ganha um
+     * nível de resolução "equivalente" um degrau acima do P2P da mesma faixa:
+     *
+     *   URL 4K > P2P 4K > URL 1080p > P2P 1080p > URL 720p > P2P 720p > resto
+     *
+     * Assim os mp4 aparecem logo abaixo dos 4K (e os 1080p mp4 vêm antes dos
+     * 1080p P2P), sem jogar um 720p/480p por cima de um 4K.
      */
     fun orderStremio(streams: List<StreamClassified>): List<StreamClassified> {
-        return streams.sortedWith(compareByDescending<StreamClassified> {
-            // nível de resolução: usa o `res` do addon (BestCine) OU o filename
-            val t = it.stream.title
-            val r = it.stream.res
-            when {
-                r?.contains("4K", true) == true -> 3000
-                Regex("(?:2160p|4k|uhd)", RegexOption.IGNORE_CASE).containsMatchIn(t) -> 3000
-                r?.contains("1080p", true) == true -> 2000
-                Regex("1080p", RegexOption.IGNORE_CASE).containsMatchIn(t) -> 2000
-                r?.contains("720p", true) == true -> 1000
-                Regex("720p", RegexOption.IGNORE_CASE).containsMatchIn(t) -> 1000
-                else -> 0
-            } + it.score
-        }.thenByDescending {
-            it.stream.seeders ?: 0
-        }.thenBy {
-            it.stream.sizeBytes ?: Long.MAX_VALUE
-        })
+        return streams.sortedWith(
+            compareByDescending<StreamClassified> {
+                val t = it.stream.title
+                val r = it.stream.res
+                val isUrl = it.stream.isUrl
+                val resLevel = when {
+                    r?.contains("4K", true) == true -> 3000
+                    Regex("(?:2160p|4k|uhd)", RegexOption.IGNORE_CASE).containsMatchIn(t) -> 3000
+                    r?.contains("1080p", true) == true -> 2000
+                    Regex("1080p", RegexOption.IGNORE_CASE).containsMatchIn(t) -> 2000
+                    r?.contains("720p", true) == true -> 1000
+                    Regex("720p", RegexOption.IGNORE_CASE).containsMatchIn(t) -> 1000
+                    else -> 0
+                }
+                // URL direta (⚡) = degrau acima do P2P da mesma resolução
+                val deliveryBoost = if (isUrl) 500 else 0
+                deliveryBoost + resLevel + it.score
+            }
+                .thenByDescending {
+                    it.stream.seeders ?: 0
+                }
+                .thenBy {
+                    it.stream.sizeBytes ?: Long.MAX_VALUE
+                }
+        )
     }
 
-    /** Descrição amigável de um stream (resolução + codec + seeders + tamanho). */
+    /** Descrição amigável de um stream (resolução · codec · seeds · tamanho · entrega). */
     fun describe(s: StreamClassified): String {
         val title = s.stream.title
-        val filename = s.stream.behaviorHints?.optString("filename").orEmpty()
-        // Prioriza a resolução do `name` do addon (ex: "4K HDR"/"1080p" do BestCine)
-        // porque é mais fiel ao que o addon anunciou do que o filename do release.
         val res = s.stream.res
+        val parts = mutableListOf<String>()
+        s.stream.flag?.let { UiText.clean(it) }?.takeIf { it.isNotBlank() }?.let { parts += it }
+        s.stream.server?.let { UiText.clean(it) }?.takeIf { it.isNotBlank() }?.let { parts += it }
         val badge = when {
-            !res.isNullOrBlank() -> "$res "
-            s.is4k -> "4K "
-            Regex("1080p", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "1080p "
-            Regex("720p", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "720p "
+            !res.isNullOrBlank() -> UiText.clean(res)
+            s.is4k -> "4K"
+            Regex("1080p", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "1080p"
+            Regex("720p", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "720p"
             else -> ""
         }
+        if (badge.isNotBlank()) parts += badge.trim()
         val codec = when {
-            Regex("av1", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "AV1 "
-            Regex("(h265|hevc|x265)", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "HEVC "
-            Regex("(h264|x264)", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "H264 "
+            Regex("av1", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "AV1"
+            Regex("(h265|hevc|x265)", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "HEVC"
+            Regex("(h264|x264)", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "H264"
             else -> ""
         }
-        val seeds = s.stream.seeders?.let { "👤$it " } ?: ""
-        val size = s.stream.sizeBytes?.let { formatSize(it) } ?: ""
-        val flag = s.stream.flag?.let { "$it " } ?: ""
-        val server = s.stream.server?.let { "$it " } ?: ""
-        return "$flag$server$badge$codec$seeds$size".trim()
+        if (codec.isNotBlank()) parts += codec
+        s.stream.seeders?.let { parts += "$it seeds" }
+        s.stream.sizeBytes?.let { parts += formatSize(it) }
+        // Entrega tocável: URL direta (BestCine /r/.../video.mp4, Debrid).
+        if (s.stream.isUrl) parts += "Direto"
+        return parts.joinToString("  ·  ")
     }
 
     private fun formatSize(bytes: Long): String {
         val gb = bytes / 1e9
         val mb = bytes / 1e6
-        return if (gb >= 1) "%.1fGB".format(gb) else "%.0fMB".format(mb)
+        return if (gb >= 1) "%.1f GB".format(gb) else "%.0f MB".format(mb)
     }
 }

@@ -1,10 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#1A1A2E</color>
-    <color name="bg">#000000</color>
-    <color name="bg_card">#1E1E2E</color>
-    <color name="accent">#E94560</color>
-    <color name="accent_teal">#4ECDC4</color>
-    <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#AAAAAA</color>
+    <!-- Tokens de cor: base neutra fria + um único acento (menta). -->
+    <color name="ic_launcher_background">#0B0E14</color>
+
+    <color name="bg">#080A0F</color>
+    <color name="bg_elevated">#0E1218</color>
+    <color name="bg_card">#141922</color>
+    <color name="bg_card_alt">#1B212C</color>
+    <color name="bg_sidebar">#0B0E14</color>
+    <color name="bg_input">#121722</color>
+
+    <color name="stroke">#232B38</color>
+    <color name="stroke_soft">#1A212C</color>
+    <color name="stroke_focus">#5EEAD4</color>
+
+    <color name="accent">#5EEAD4</color>
+    <color name="accent_dim">#2DD4BF</color>
+    <color name="accent_pressed">#99F6E4</color>
+    <color name="accent_ink">#04211E</color>
+    <color name="accent_teal">#5EEAD4</color>
+    <color name="accent_gold">#FBBF24</color>
+
+    <color name="accent_video">#7DD3FC</color>
+    <color name="accent_audio">#5EEAD4</color>
+
+    <color name="text_primary">#F2F5F9</color>
+    <color name="text_secondary">#A2ACBD</color>
+    <color name="text_muted">#6F7A8C</color>
+    <color name="text_on_accent">#04211E</color>
+
+    <color name="success">#4ADE80</color>
+    <color name="warning">#FBBF24</color>
+    <color name="danger">#F87171</color>
+
+    <color name="scrim">#E6080A0F</color>
+    <color name="shadow">#000000</color>
 </resources>

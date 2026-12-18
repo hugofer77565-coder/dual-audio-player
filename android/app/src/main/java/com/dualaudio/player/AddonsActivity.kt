@@ -1,10 +1,10 @@
 package com.dualaudio.player
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -13,9 +13,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** Tela de gerenciamento de addons: instalar por URL, remover, listar. */
 class AddonsActivity : AppCompatActivity() {
@@ -40,6 +37,9 @@ class AddonsActivity : AppCompatActivity() {
         listRc.layoutManager = LinearLayoutManager(this)
 
         addBtn.setOnClickListener { addFromInput() }
+        findViewById<Button>(R.id.addons_phone_btn).setOnClickListener {
+            startActivity(Intent(this, PhoneActivity::class.java))
+        }
         findViewById<Button>(R.id.back_btn).setOnClickListener { finish() }
 
         refresh()
@@ -52,7 +52,8 @@ class AddonsActivity : AppCompatActivity() {
     }
 
     private fun addFromInput() {
-        val url = urlInput.text.toString().trim().trimEnd('/')
+        // Aceita URL normal, com /manifest.json no fim ou link stremio://
+        val url = AddonManager.normalize(urlInput.text.toString())
         if (url.isEmpty()) {
             status.text = "Digite uma URL válida."
             return
@@ -60,38 +61,18 @@ class AddonsActivity : AppCompatActivity() {
         addBtn.isEnabled = false
         status.text = "Validando addon..."
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { checkAddon(url) }
-            if (ok) {
+            // Mesma validação usada pelo 📱 PhoneServer (baixa /manifest.json).
+            val manifest = withContext(Dispatchers.IO) { AddonManager.fetchManifest(url) }
+            if (manifest != null) {
                 AddonManager.add(this@AddonsActivity, url)
                 urlInput.text.clear()
-                status.text = "✓ Addon adicionado."
+                status.text = "${manifest.name} adicionado."
             } else {
-                status.text = "✗ Não respondeu /manifest.json — URL inválida?"
+                status.text = "Não respondeu /manifest.json — URL inválida?"
             }
             addBtn.isEnabled = true
             refresh()
         }
-    }
-
-    /** Verifica se a URL é um addon Stremio válido (tem /manifest.json). */
-    private fun checkAddon(baseUrl: String): Boolean = try {
-        val conn = (URL("$baseUrl/manifest.json").openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8000
-            readTimeout = 8000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "DualAudioPlayer/0.2")
-        }
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) false
-            else {
-                val text = conn.inputStream.bufferedReader().readText()
-                val j = JSONObject(text)
-                !j.optString("id").isNullOrBlank() || !j.optString("name").isNullOrBlank()
-            }
-        } finally { conn.disconnect() }
-    } catch (e: Exception) {
-        false
     }
 
     inner class Adapter(private val items: MutableList<String>) :
@@ -132,7 +113,6 @@ class AddonsActivity : AppCompatActivity() {
 
 /** ViewHolder do item de addon (fora do adapter — Kotlin proíbe classe dentro de inner). */
 class AddonVH(v: android.view.View) : RecyclerView.ViewHolder(v) {
-    val dot: ImageView = v.findViewById(R.id.addon_dot)
     val name: TextView = v.findViewById(R.id.addon_name)
     val url: TextView = v.findViewById(R.id.addon_url)
     val removeBtn: Button = v.findViewById(R.id.addon_remove_btn)

@@ -4,8 +4,10 @@
     android:layout_height="wrap_content"
     android:paddingStart="28dp"
     android:paddingEnd="24dp"
-    android:paddingTop="16dp"
-    android:paddingBottom="6dp"
-    android:textColor="#4ECDC4"
-    android:textSize="17sp"
-    android:textStyle="bold" />
+    android:paddingTop="18dp"
+    android:paddingBottom="8dp"
+    android:textColor="@color/text_muted"
+    android:textSize="10sp"
+    android:textAllCaps="true"
+    android:letterSpacing="0.1"
+    android:fontFamily="sans-serif-medium" />

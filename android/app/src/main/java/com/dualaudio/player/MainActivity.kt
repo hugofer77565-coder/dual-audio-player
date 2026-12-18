@@ -36,6 +36,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var navHome: TextView
     private lateinit var navDiscover: TextView
+    private lateinit var navPhone: TextView
+    private lateinit var navVersion: TextView
 
     private lateinit var adapter: CatalogRowAdapter
 
@@ -50,6 +52,10 @@ class MainActivity : AppCompatActivity() {
         homeStatus = findViewById(R.id.home_status)
         navHome = findViewById(R.id.nav_home)
         navDiscover = findViewById(R.id.nav_discover)
+        navPhone = findViewById(R.id.nav_phone)
+        navVersion = findViewById(R.id.nav_version)
+        navVersion.text = "v0.2.0"
+        navHome.isSelected = true
 
         adapter = CatalogRowAdapter(onMovieClick = ::onItemClick)
         catalogRc.layoutManager = LinearLayoutManager(this)
@@ -59,6 +65,7 @@ class MainActivity : AppCompatActivity() {
         addonsBtn.setOnClickListener { openAddons() }
         navHome.setOnClickListener { showHome() }
         navDiscover.setOnClickListener { openDiscover() }
+        navPhone.setOnClickListener { openPhone() }
         searchInput.setOnEditorActionListener { _, _, _ -> performSearch(); true }
         searchInput.setOnKeyListener { v, keyCode, event ->
             if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
@@ -105,24 +112,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onItemClick(meta: MetaItem) {
+        val saved = HistoryManager.savedPosition(this, meta.id)
+        val resume = if (saved > 10.0) saved else 0.0
         // Séries → escolher temporada/episódio (estilo Stremio); Filmes → streams direto
         if (meta.type == "series") {
             val intent = Intent(this, EpisodesActivity::class.java)
                 .putExtra("id", meta.id)
                 .putExtra("type", "series")
+                .putExtra("meta_title", meta.name)
+                .putExtra("meta_year", meta.year ?: "")
+                .putExtra("meta_poster", meta.poster ?: "")
             startActivity(intent)
         } else {
             val intent = Intent(this, StreamsActivity::class.java)
                 .putExtra("id", meta.id)
                 .putExtra("type", meta.type)
+                .putExtra("meta_title", meta.name)
+                .putExtra("meta_year", meta.year ?: "")
+                .putExtra("meta_poster", meta.poster ?: "")
+            if (resume > 0) intent.putExtra("resume_pos", resume)
             startActivity(intent)
         }
     }
 
     /** Mostra a aba Home (catálogo Cinemeta) — já é a tela atual. */
     private fun showHome() {
-        navHome.setTextColor(0xFFFFFFFF.toInt())
-        navDiscover.setTextColor(0xFFAAAAAA.toInt())
+        navHome.isSelected = true
+        navDiscover.isSelected = false
         loadCatalog()
         focusCatalog()
     }
@@ -130,6 +146,11 @@ class MainActivity : AppCompatActivity() {
     /** Abre o Discover (catálogos de todos os addons, estilo Stremio). */
     private fun openDiscover() {
         startActivity(Intent(this, DiscoverActivity::class.java))
+    }
+
+    /** Abre a tela Celular (instalar addons pelo navegador do celular). */
+    private fun openPhone() {
+        startActivity(Intent(this, PhoneActivity::class.java))
     }
 
     private fun openAddons() {
@@ -161,7 +182,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Carrega rows de catálogo (Cinemeta: Top Filmes e Séries). */
+    /** Carrega rows de catálogo (Cinemeta: Top Filmes e Séries) + "Continuar assistindo". */
     private fun loadCatalog() {
         homeStatus.text = "Carregando catálogo..."
         homeStatus.visibility = android.view.View.VISIBLE
@@ -173,10 +194,31 @@ class MainActivity : AppCompatActivity() {
                 Log.i(tag, "catalog series/top → ${series.size} itens")
                 homeStatus.visibility = android.view.View.GONE
                 val rows = mutableListOf<Pair<String, List<MetaItem>>>()
-                if (movies.isNotEmpty()) rows.add("🎬 Filmes Populares" to movies)
-                if (series.isNotEmpty()) rows.add("📺 Séries Populares" to series)
+                // "Continuar assistindo": itens tocados recentemente (com posição salva)
+                val recent = HistoryManager.getRecent(this@MainActivity)
+                // Entradas antigas podiam gravar o id ("tt123...:1:1") como nome;
+                // elas apareciam como quadrados cinza sem título útil — omitimos.
+                val idLike = Regex("^tt\\d+.*$")
+                val usableHistory = recent.filterNot { it.name.isBlank() || idLike.matches(it.name) }
+                if (usableHistory.isNotEmpty()) {
+                    val historyMetas = usableHistory.map {
+                        MetaItem(
+                            id = it.id,
+                            type = it.type,
+                            name = it.name,
+                            poster = it.poster,
+                            background = null,
+                            year = it.year,
+                            description = null,
+                        )
+                    }
+                    rows.add("Continuar assistindo" to historyMetas)
+                    Log.i(tag, "row continuar assistindo → ${historyMetas.size} itens")
+                }
+                if (movies.isNotEmpty()) rows.add("Filmes populares" to movies)
+                if (series.isNotEmpty()) rows.add("Séries populares" to series)
                 if (rows.isEmpty()) {
-                    homeStatus.text = "Sem catálogo. Adicione a Cinemeta ou um addon de catálogo em ⚙ Addons."
+                    homeStatus.text = "Sem catálogo. Adicione o Cinemeta ou um addon de catálogo em Addons."
                     homeStatus.visibility = android.view.View.VISIBLE
                     return@launch
                 }

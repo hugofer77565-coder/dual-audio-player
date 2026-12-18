@@ -5,39 +5,76 @@
     android:orientation="horizontal"
     android:background="@color/bg">
 
-    <!-- Sidebar de navegação (estilo Stremio) -->
+    <!-- Navegação lateral -->
     <LinearLayout
         android:id="@+id/sidebar"
-        android:layout_width="220dp"
+        android:layout_width="232dp"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:background="#141420"
-        android:paddingTop="20dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp">
+        android:background="@color/bg_sidebar"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="28dp"
+        android:paddingBottom="20dp">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <!-- Marca -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_marginBottom="20dp"
-            android:text="Dual Audio"
-            android:textColor="@color/text_primary"
-            android:textSize="20sp"
-            android:textStyle="bold" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="4dp"
+            android:layout_marginBottom="28dp">
+
+            <TextView
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_logo"
+                android:text="DA"
+                android:textColor="@color/accent_ink"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.04"
+                android:gravity="center" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginStart="12dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Dual Audio"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp"
+                    android:fontFamily="sans-serif-medium"
+                    android:letterSpacing="-0.01" />
+
+                <TextView
+                    style="@style/DualAudio.Overline"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Player 4K" />
+            </LinearLayout>
+        </LinearLayout>
 
         <TextView
             android:id="@+id/nav_home"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingTop="12dp"
-            android:paddingBottom="12dp"
-            android:text="🏠  Home"
-            android:textColor="@color/text_primary"
-            android:textSize="16sp"
+            android:layout_height="46dp"
             android:background="@drawable/bg_nav_item"
+            android:drawableStart="@drawable/ic_home"
+            android:drawableTint="@color/icon_tint"
+            android:drawablePadding="12dp"
+            android:gravity="center_vertical"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="Início"
+            android:textColor="@color/nav_text"
+            android:textSize="15sp"
+            android:fontFamily="sans-serif-medium"
             android:focusable="true"
             android:clickable="true"
             android:nextFocusDown="@id/nav_discover" />
@@ -45,94 +82,141 @@
         <TextView
             android:id="@+id/nav_discover"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingTop="12dp"
-            android:paddingBottom="12dp"
+            android:layout_height="46dp"
             android:layout_marginTop="4dp"
-            android:text="🔍  Discover"
-            android:textColor="@color/text_secondary"
-            android:textSize="16sp"
             android:background="@drawable/bg_nav_item"
+            android:drawableStart="@drawable/ic_explore"
+            android:drawableTint="@color/icon_tint"
+            android:drawablePadding="12dp"
+            android:gravity="center_vertical"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="Explorar"
+            android:textColor="@color/nav_text"
+            android:textSize="15sp"
+            android:fontFamily="sans-serif-medium"
             android:focusable="true"
             android:clickable="true"
-            android:nextFocusUp="@id/nav_home" />
+            android:nextFocusUp="@id/nav_home"
+            android:nextFocusDown="@id/nav_phone" />
+
+        <TextView
+            android:id="@+id/nav_phone"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/bg_nav_item"
+            android:drawableStart="@drawable/ic_phone"
+            android:drawableTint="@color/icon_tint"
+            android:drawablePadding="12dp"
+            android:gravity="center_vertical"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="Celular"
+            android:textColor="@color/nav_text"
+            android:textSize="15sp"
+            android:fontFamily="sans-serif-medium"
+            android:focusable="true"
+            android:clickable="true"
+            android:nextFocusUp="@id/nav_discover" />
 
         <View
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1" />
 
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginBottom="12dp"
+            android:background="@color/stroke_soft" />
+
+        <TextView
+            android:id="@+id/nav_version"
+            style="@style/DualAudio.Overline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="14dp"
+            android:paddingBottom="12dp"
+            android:text="v0.2.0" />
+
         <Button
             android:id="@+id/addons_btn"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:text="⚙ Addons"
-            android:textSize="14sp"
-            style="@style/Widget.AppCompat.Button.Borderless" />
+            android:drawableStart="@drawable/ic_add"
+            android:drawableTint="@color/button_text"
+            android:drawablePadding="8dp"
+            android:gravity="center_vertical|start"
+            android:text="Gerenciar addons"
+            style="@style/DualAudio.Button" />
     </LinearLayout>
 
-    <!-- Conteúdo (Home: busca + catálogo) -->
+    <!-- Conteúdo -->
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <!-- Busca -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingStart="24dp"
-            android:paddingEnd="24dp"
-            android:paddingTop="16dp"
-            android:paddingBottom="8dp">
+            android:paddingStart="28dp"
+            android:paddingEnd="28dp"
+            android:paddingTop="22dp"
+            android:paddingBottom="14dp">
 
             <EditText
                 android:id="@+id/search_input"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="50dp"
                 android:layout_weight="1"
-                android:hint="Buscar filme ou série..."
+                android:hint="Buscar filmes e séries"
                 android:inputType="text"
                 android:imeOptions="actionSearch"
                 android:singleLine="true"
                 android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_secondary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="15sp"
                 android:background="@drawable/bg_search_focus"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="0dp"
+                android:paddingBottom="0dp"
                 android:nextFocusRight="@+id/search_btn" />
 
             <Button
                 android:id="@+id/search_btn"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="🔎" />
+                android:layout_height="50dp"
+                android:layout_marginStart="10dp"
+                android:drawableStart="@drawable/ic_search"
+                android:drawableTint="@color/button_text"
+                android:drawablePadding="8dp"
+                android:text="Buscar"
+                style="@style/DualAudio.Button" />
         </LinearLayout>
 
-        <!-- Rows de catálogo (vertical) -->
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/catalog_rc"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <!-- Mensagem/loading -->
         <TextView
             android:id="@+id/home_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:padding="24dp"
-            android:textColor="@color/text_secondary"
-            android:textSize="16sp"
+            android:paddingStart="28dp"
+            android:paddingEnd="28dp"
+            android:paddingBottom="10dp"
+            android:textColor="@color/text_muted"
+            android:textSize="13sp"
             android:visibility="gone" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/catalog_rc"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:paddingBottom="28dp" />
     </LinearLayout>
 </LinearLayout>

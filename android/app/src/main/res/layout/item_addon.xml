@@ -5,19 +5,18 @@
     android:orientation="horizontal"
     android:gravity="center_vertical"
     android:background="@drawable/bg_addon_item"
-    android:foreground="@drawable/bg_addon_item"
     android:paddingStart="16dp"
     android:paddingEnd="16dp"
-    android:paddingTop="12dp"
-    android:paddingBottom="12dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="14dp"
     android:layout_marginBottom="8dp"
     android:focusable="true"
     android:clickable="true">
 
-    <ImageView
+    <View
         android:id="@+id/addon_dot"
-        android:layout_width="14dp"
-        android:layout_height="14dp"
+        android:layout_width="8dp"
+        android:layout_height="8dp"
         android:background="@drawable/bg_addon_dot_active" />
 
     <LinearLayout
@@ -32,8 +31,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textColor="@color/text_primary"
-            android:textSize="16sp"
-            android:textStyle="bold"
+            android:textSize="15sp"
+            android:fontFamily="sans-serif-medium"
             android:maxLines="1"
             android:ellipsize="middle" />
 
@@ -41,8 +40,9 @@
             android:id="@+id/addon_url"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp"
+            android:layout_marginTop="2dp"
+            android:textColor="@color/text_muted"
+            android:textSize="11sp"
             android:maxLines="1"
             android:ellipsize="middle" />
     </LinearLayout>
@@ -51,7 +51,11 @@
         android:id="@+id/addon_remove_btn"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
         android:text="Remover"
-        android:textSize="13sp"
-        style="@style/Widget.AppCompat.Button.Borderless" />
+        android:textSize="12sp"
+        android:minHeight="36dp"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        style="@style/DualAudio.Button" />
 </LinearLayout>

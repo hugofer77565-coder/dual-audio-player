@@ -46,6 +46,12 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
+        <!-- 📱 Enviar addons do celular (servidor HTTP na rede local) -->
+        <activity
+            android:name=".PhoneActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <!-- Escolha de streams (estilo Stremio): vídeo + áudio -->
         <activity
             android:name=".StreamsActivity"
